@@ -14,7 +14,9 @@ def banner(page):
         return "gifts"
     if hq.is_panel(page):
         return "panel"
-    if page in ("events", "prizes") or page.startswith("event_"):
+    if page in ("prizes", "orders", "services"):
+        return page
+    if page == "events" or page.startswith("event_"):
         return "events"
     if page.split(":")[0] in ("cabinet", "myslots", "mytraffic"):
         return "partner"

@@ -1,23 +1,37 @@
-<!doctype html><meta charset="utf-8">
+<!doctype html>
+<html lang="ru"><meta charset="utf-8">
 <style>
 *{box-sizing:border-box}
-body{margin:0;overflow:hidden;background:#202a3a;color:#f8f9fc;font-family:"Segoe UI",sans-serif}
-.cat{position:absolute}.cat img{width:100%;display:block}
-body{height:100vh;background:#12161d url(sky.png) center/cover no-repeat}
-.cat{width:24%;left:38.5%;top:3%;bottom:auto;right:auto;transform:none;filter:drop-shadow(0 0 .55vw #c6d4f344)}
-.avatar .cat{width:85%;left:9%;top:7%;transform:none}
+body{margin:0;overflow:hidden;font-family:"Segoe UI",sans-serif;color:#fff;height:100vh;background:#12161d url(sky.png) center/cover no-repeat}
+body:not(.avatar)::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 30% 48% at 74% 50%,#1c2129 0%,#171b22ef 72%,transparent 100%),radial-gradient(ellipse 30% 19% at 25% 77%,#10141b 48%,transparent 100%)}
+.cat:after{content:"";position:absolute;inset:0;background:white;clip-path:polygon(13% 27%,16% 17%,32% 26%,48% 21%,65% 22%,83% 12%,86% 31%,79% 36%,62% 39%,45% 43%,29% 41%)}.cat:before{content:"";position:absolute;inset:0;background:white;clip-path:polygon(9% 33%,6% 19%,12% 14%,32% 25%,50% 20%,65% 21%,83% 9%,89% 29%,84% 52%,20% 54%)}.cat img{position:relative;width:100%;display:block;filter:contrast(1.6)}
+.cat{position:absolute;z-index:1;width:34%;left:9.4%;top:6%;filter:drop-shadow(0 0 .65vw #c6d4f335)}
+.avatar .cat{width:85%;left:9%;top:7%;filter:drop-shadow(0 0 .55vw #c6d4f344)}
 .avatar main{display:none}
-main{position:absolute;top:52%;width:100%;text-align:center}
-h1{margin:0;font:900 14vw/1 'Segoe UI';letter-spacing:.015em;transform:scaleX(.76);background:linear-gradient(#fff 35%,#a4b5d6);color:transparent;background-clip:text;filter:drop-shadow(0 .35vw .35vw #080a10)}
-.label{margin-top:2.1vw;display:flex;align-items:center;justify-content:center;gap:2vw;font:700 2.75vw/1 'Segoe UI';letter-spacing:.4em;color:#bdc2cb}
-.label:before,.label:after{content:'';width:11vw;height:1px;background:#838995}
+h1{position:absolute;width:54%;left:-1.5%;top:65%;text-align:center;margin:0;font:900 13vw/1 "Segoe UI";letter-spacing:-.03em;transform:scaleX(.87);background:linear-gradient(#fff 37%,#aebfda 91%);color:transparent;background-clip:text;filter:drop-shadow(0 .35vw .35vw #080a10)}
+section{position:absolute;inset:0 5% 0 50%;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:1.6vw}
+.symbol{width:18vw;height:18vw;object-fit:contain;filter:drop-shadow(0 0 1.6vw #a1badd38)}
+.stars .symbol,.solik .symbol{width:22vw;height:22vw}
+h2{margin:0;font:700 4.9vw/1.08 "Segoe UI";letter-spacing:-.035em;text-align:center;color:#f1f4fa}
+.stars h2{font-size:4.45vw}
 </style>
-<div class="cat"><img src="mascot.png"></div>
-<main><h1></h1><div class="label"></div></main>
+<div class="cat"><img src="peek.png" alt="Солик"></div>
+<main><h1>СОЛИК</h1><section><img class="symbol" alt=""><h2></h2></section></main>
 <script>
-const mode=location.hash.slice(1)
+const mode=location.hash.slice(1)||'solik'
 document.body.className=mode
-const title={solik:'СОЛИК',stars:'ЗВЁЗДЫ',gifts:'ПОДАРКИ',panel:'ШТАБ',events:'РАЗДАЧИ',partner:'ПАРТНЁРАМ',avatar:''}[mode]
-document.querySelector('h1').textContent=title
-document.querySelector('.label').textContent=mode==='solik'?'TELEGRAM STARS':'СОЛИК'
-</script>
+const [title,icon]=({
+ solik:['Telegram Stars','telegram-star'],
+ stars:['Купить звёзды','telegram-star'],
+ gifts:['Подарки','icons/gift'],
+ events:['Раздачи','icons/calendar'],
+ partner:['Партнёрам','icons/users'],
+ panel:['Штаб Солика','icons/dashboard'],
+ orders:['Мои заявки','icons/clipboard'],
+ prizes:['Мои призы','icons/trophy'],
+ services:['Услуги','icons/grid'],
+ avatar:['','telegram-star']
+})[mode]
+document.querySelector('.symbol').src=icon+'.png'
+document.querySelector('h2').textContent=title
+</script></html>

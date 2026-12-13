@@ -20,7 +20,7 @@ from aiogram.filters import Command, CommandObject
 from aiogram.types import InlineKeyboardMarkup, Message
 
 from network import Network
-from menu import router, menu, destination
+from menu import router, menu, destination, banner
 import games
 
 dp = Dispatcher()
@@ -105,8 +105,9 @@ async def handle(
             if cmd == "services" or (
                 cmd == "start" and args in ("", "prizes", "services")
             ):
+                page = "services" if cmd == "services" else args or "home"
                 text, kb = menu(
-                    "services" if cmd == "services" else args or "home",
+                    page,
                     net,
                     uid,
                     username,
@@ -114,11 +115,7 @@ async def handle(
                     message.from_user.first_name,
                 )
                 await message.answer_photo(
-                    FSInputFile(
-                        Path(__file__).with_name(
-                            "events.png" if args == "prizes" else "solik.png"
-                        )
-                    ),
+                    FSInputFile(Path(__file__).with_name(banner(page) + ".png")),
                     caption=text,
                     parse_mode="HTML" if cmd == "start" and not args else None,
                     reply_markup=kb,
