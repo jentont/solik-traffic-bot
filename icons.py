@@ -50,6 +50,11 @@ TABS = dict(
     home="arrow_left",
 )
 LABELS = {
+    "Подключения": "dashboard",
+    "Секретная фраза": "shield",
+    "Tonkeeper": "cart",
+    "@send": "send",
+    "К подключениям": "arrow_left",
     "Создать эмодзи": "palette",
     "Stars и Premium": "star",
     "Подарки": "gift",

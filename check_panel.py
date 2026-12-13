@@ -6,6 +6,12 @@ with sync_playwright() as p:
     t = b.new_page(viewport={"width": 400, "height": 865}, color_scheme="dark")
     t.goto(Path("preview.html").resolve().as_uri() + "#owner")
     for name in [
+        "Подключения",
+        "@send",
+        "К подключениям",
+        "Tonkeeper",
+        "Секретная фраза",
+        "В штаб",
         "Заявки",
         "Закрыть №1",
         "Подтвердить",

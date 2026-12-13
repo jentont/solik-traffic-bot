@@ -1,12 +1,13 @@
 from operations import readiness
 import rewards
+import connections
 import rotation
 import time
 from html import escape
 from operations import staff, stamp, schedule
 from icons import rich, premium_button
 
-PAGES = {
+PAGES = connections.PAGES | {
     "panel",
     "partners",
     "newpartner",
@@ -26,7 +27,7 @@ PAGES = {
     "newround",
     "archive",
 }
-OWNER = {
+OWNER = connections.PAGES | {
     "partners",
     "newpartner",
     "unpartner",
@@ -116,7 +117,9 @@ def screen(page, db, uid, owner, key):
 
     more = False
     title = lambda t: f"<b>{escape(t)}</b>"
-    if section == "partners":
+    if section in connections.PAGES:
+        text, rows = connections.screen(section, db, key)
+    elif section == "partners":
         text = title("Партнёры") + " · " + str(count("SELECT count(*) FROM partners"))
         data, more = items(
             "SELECT p.uid,d.handle FROM partners p LEFT JOIN directory d ON d.uid=p.uid ORDER BY p.uid"
@@ -178,7 +181,9 @@ def screen(page, db, uid, owner, key):
             pending = count("SELECT count(*) FROM requests WHERE state='ожидает'")
             text += f"Ждут ответа  <b>{pending}</b>   ·   Помощников  <b>{count('SELECT count(*) FROM staff')}</b>\n"
             rows.append([key("Заявки", "queue"), key("Команда", "staff")])
-            rows.append([key("Призовой фонд", "budget")])
+            rows.append(
+                [key("Призовой фонд", "budget"), key("Подключения", "connections")]
+            )
             rows.append([key("Партнёры", "partners"), key("Ротация", "rotation")])
         text += f"\n<blockquote><b>Ближайшая игра</b>\n{next_game}</blockquote>"
         rows.extend(

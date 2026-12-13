@@ -3,6 +3,7 @@ from pathlib import Path
 
 load_dotenv(Path(__file__).with_name(".env"), encoding="utf-8-sig")
 import checkout
+import connections
 import rewards
 import rotation
 import partners
@@ -35,6 +36,26 @@ def number(value):
     if not value.removeprefix("-").isdecimal() or len(value) > 18:
         raise ValueError("Проверьте номер или ID чата.")
     return int(value)
+
+
+@dp.message(Command("tonaddress"))
+async def tonaddress(message: Message, command: CommandObject, net, manager: int):
+    if message.chat.type != "private" or message.from_user.id != manager:
+        return
+    address = (command.args or "").strip()
+    if not address:
+        return await message.answer("Формат /tonaddress UQ… · только публичный адрес.")
+    try:
+        connections.set_address(
+            net.db, message.from_user.id, manager, "" if address == "off" else address
+        )
+    except ValueError as exc:
+        return await message.answer(str(exc))
+    await message.answer(
+        "Адрес отвязан."
+        if address == "off"
+        else f"Адрес сохранён. Проверь его в разделе Tonkeeper.\n{address}"
+    )
 
 
 @dp.message(Command("whitepack"))

@@ -1,4 +1,5 @@
 import checkout
+import connections
 import rewards
 import partners, rotation
 import headquarters as hq
@@ -212,6 +213,12 @@ async def navigate(call: CallbackQuery, net, username, bot, manager):
         checkout.sandbox() and (page == "balance" or page.startswith("sim:"))
     ):
         checkout.clear(net.db, uid)
+    if page.startswith("connect:"):
+        try:
+            await connections.select_slot(net.db, uid, manager, page.partition(":")[2])
+        except ValueError as exc:
+            return await call.answer(str(exc), show_alert=True)
+        page = "sendcfg"
     if page.startswith("sim:"):
         try:
             checkout.deposit(net.db, uid, page)
@@ -339,7 +346,12 @@ async def navigate(call: CallbackQuery, net, username, bot, manager):
         or hq.is_panel(page)
         else None
     )
-    await call.answer()
+    if call.data.startswith("menu:connect:"):
+        await call.answer(
+            "Отключено" if call.data.endswith(":off") else "Токен проверен и выбран"
+        )
+    else:
+        await call.answer()
     if len(text) > 950:
         return await call.message.answer(text, parse_mode=mode, reply_markup=keyboard)
     path = Path(__file__).with_name(banner(page) + ".png")

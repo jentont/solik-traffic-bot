@@ -9,6 +9,7 @@ nav button{font-size:clamp(10px,3.15vw,13px)}form{display:flex;gap:6px;margin:4p
 const pages=PAGES_JSON,items=ITEMS_JSON;const wallets={};let dest,qty,user,enabled=0;
 function selectRole(n){user=n;enabled=0;document.querySelectorAll('nav button').forEach((b,i)=>b.classList.toggle('active',[3,4,2,1][i]===n));show('home')}
 function show(id){
+if(id.startsWith('connect:')){alert('Демо · проверка токенов доступна только в боте');return}
 if(['on','off'].includes(id)){enabled=Number(id==='on');id='home'}
 let [text,art,rows]=pages[''+user+enabled+id]||['Демонстрация перехода в Telegram','solik',[[['В меню','home']]]];
 
