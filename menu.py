@@ -1,0 +1,365 @@
+import rewards
+import partners, rotation
+import headquarters as hq
+from pathlib import Path
+from aiogram.types import InputMediaPhoto, FSInputFile
+from aiogram.exceptions import TelegramBadRequest
+
+
+def banner(page):
+    if hq.is_panel(page):
+        return "panel"
+    if page in ("events", "prizes") or page.startswith("event_"):
+        return "events"
+    if page.split(":")[0] in ("cabinet", "myslots", "mytraffic"):
+        return "partner"
+    if page in ("partner", "pick_week", "buy_week"):
+        return "partner"
+    return "solik"
+
+
+from html import escape
+from icons import rich
+from icons import premium_button
+from operations import staff, schedule, stamp
+
+ITEMS = {
+    "s50": "50 звёзд",
+    "s100": "100 звёзд",
+    "s500": "500 звёзд",
+    "bear": "Мишка",
+    "heart": "Сердце",
+    "week": "Партнёрство на неделю",
+}
+from aiogram.exceptions import TelegramAPIError
+import os
+import re
+import time
+from aiogram import F, Router
+from aiogram.types import (
+    InlineKeyboardMarkup,
+    CallbackQuery,
+    Message,
+)
+from games import guess, prizes
+
+router = Router()
+
+
+def link(label, name):
+    return premium_button(text=label, url="https://t.me/" + name)
+
+
+def menu(page, net, uid, username, owner=0, name="друг"):
+    def key(label, tab):
+        return premium_button(text=label, callback_data="menu:" + tab)
+
+    rows = []
+    db = net.db
+    enabled = bool(db.execute("SELECT 1 FROM alerts WHERE uid=?", (uid,)).fetchone())
+    if page == "home":
+        slots = schedule(db)
+        upcoming = (
+            (stamp(slots[0]["start"]) + " МСК · " + escape(slots[0]["title"]))
+            if slots
+            else "Расписание скоро появится"
+        )
+        status = "Напоминания включены" if enabled else "Напоминания выключены"
+        text = (
+            f"{rich('star', '⭐')} <b>Привет, {escape(name)}!</b>\n"
+            "Я Солик. Помогу выбрать звёзды и подарки или найти игру в чате.\n\n"
+            f"<blockquote>{rich('calendar', '📅')} <b>Ближайшая раздача</b>\n{upcoming}</blockquote>\n"
+            f"{rich('bell' if enabled else 'bell_off', '🔔' if enabled else '🔕')} <i>{status}</i>"
+        )
+        rows = [
+            [key("Купить звёзды", "stars"), key("Подарки", "gifts")],
+            [key("Раздачи", "events"), key("Мои призы", "prizes")],
+            [
+                key(
+                    "Отключить напоминания" if enabled else "Напоминать о раздачах",
+                    "off" if enabled else "on",
+                )
+            ],
+            [key("Услуги", "services"), key("Партнёрам", "partner")],
+        ]
+        if partners.active(db, uid):
+            rows[-1] = [key("Услуги", "services")]
+            rows.append([key("Блок партнёра", "cabinet")])
+        if staff(db, uid, owner):
+            rows.append(
+                [key("Панель владельца" if uid == owner else "Команда", "panel")]
+            )
+    elif page.split(":")[0] in ("cabinet", "myslots", "mytraffic"):
+        text, rows = partners.cabinet(db, uid, page, key)
+    elif hq.is_panel(page):
+        text, rows = hq.screen(page, db, uid, owner, key)
+    elif page in ("stars", "gifts"):
+        stars = page == "stars"
+        name = os.getenv("TRAFFIC_SHOP" if stars else "TRAFFIC_GIFTS", "").lstrip("@")
+        text = "Telegram Stars" if stars else "Подарки Telegram"
+        if re.fullmatch(r"[A-Za-z0-9_]{5,32}", name):
+            text += "\n\nПолучателя и итоговую цену проверь в магазине перед оплатой."
+            rows = [
+                [
+                    link(
+                        "Перейти к покупке",
+                        name + ("?start=solik_stars" if stars else ""),
+                    )
+                ]
+            ]
+        else:
+            text += "\n\nВыбери вариант для заявки на свой @username. Цену согласуем отдельно. Деньги не списываются."
+            rows = [
+                [key(label, "pick_" + sku)]
+                for sku, label in ITEMS.items()
+                if sku.startswith("s") == stars
+            ]
+        rows.append([key("Мои заявки", "orders")])
+    elif page == "orders":
+        text = "Последние заявки\n" + "\n".join(
+            f"№{i} · {item} · {state}"
+            for i, item, state in db.execute(
+                "SELECT id,item,state FROM requests WHERE uid=? ORDER BY id DESC LIMIT 8",
+                (uid,),
+            )
+        )
+    elif page == "partner":
+        text = (
+            "<b>Пригласи Солика в свой чат</b>\n\n"
+            "Согласуем игру, разместим её в расписании и напомним подписчикам за 10 минут. "
+            "После игры ты увидишь, сколько людей вступило и осталось.\n\n"
+            "<blockquote><b>Первая неделя бесплатно</b>\nДобавь бота администратором и отправь /connect в группе. "
+            "Передай ID чата команде и оставь заявку.</blockquote>\n"
+            "Отчёт в личке — <code>/stats ID_группы</code>"
+        )
+        rows = [
+            [link("Добавить в группу", username + "?startgroup=true")],
+            [key("Заявка на неделю", "pick_week")],
+            [key("Расписание", "events")],
+        ]
+    elif page == "events":
+        text = "Раздачи на 7 дней · МСК"
+        rows = [
+            [link(f"№{i} · {stamp(at)} · {title}", name)]
+            for i, c, at, title, name in schedule(db)
+        ]
+        rows += [
+            [key(f"№{i} · {body[:40]}", f"event_{i}")]
+            for i, body in db.execute(
+                "SELECT DISTINCT e.id,e.body FROM events e JOIN posts p ON p.event=e.id WHERE e.until>? AND p.sent=1 ORDER BY e.until LIMIT 8",
+                (time.time(),),
+            )
+        ]
+        if not rows:
+            text += "\n\nПока нет открытых событий."
+        rows.append(
+            [
+                key(
+                    "Отключить напоминания" if enabled else "Напомнить за 10 минут",
+                    "off" if enabled else "on",
+                )
+            ]
+        )
+    elif page == "prizes":
+        codes = prizes(net.db, uid)
+        text = (
+            "Последние промокоды. Введите код в профиле генератора эмодзи.\n\n"
+            + "\n".join(codes)
+            if codes
+            else "Здесь появятся промокоды за победы в играх."
+        )
+        gifts = [
+            f"№{gid} · {price} ⭐ · {rewards.labels[state]}"
+            for gid, price, state in db.execute(
+                "SELECT game,price,state FROM rewards JOIN games ON game=id WHERE winner=? ORDER BY game DESC LIMIT 5",
+                (uid,),
+            )
+        ]
+        if gifts:
+            text = (
+                "🎁 Подарки Telegram\n"
+                + "\n".join(gifts)
+                + ("\n\n" + text if codes else "")
+            )
+        rows = [[key("Услуги", "services")]]
+    else:
+        for env, label in [
+            ("EMOJI", "Создать эмодзи"),
+            ("SHOP", "Stars и Premium"),
+            ("GIFTS", "Подарки"),
+            ("DRAW", "Создать розыгрыш"),
+            ("SUPPORT", "Поддержка"),
+        ]:
+            name = os.getenv("TRAFFIC_" + env, "").lstrip("@")
+            if re.fullmatch(r"[A-Za-z0-9_]{5,32}", name):
+                rows.append([link(label, name)])
+        text = "Выберите услугу" if rows else "Каталог пока пуст."
+    if page != "home":
+        rows.append([key("В меню", "home")])
+    return text, InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+@router.callback_query(F.data.startswith("menu:"), F.message.chat.type == "private")
+async def navigate(call: CallbackQuery, net, username, bot, manager):
+    page = call.data[5:]
+    uid = call.from_user.id
+    partners.remember(net.db, uid, call.from_user.username)
+    if page.startswith(("grant:", "revoke:", "approve:")):
+        if uid != manager:
+            return await call.answer("Нет доступа", show_alert=True)
+        try:
+            parts = page.split(":")
+            if parts[0] == "grant":
+                partners.grant(net.db, uid, manager, int(parts[1]), int(parts[2]))
+                page = "partners"
+            elif parts[0] == "revoke":
+                partners.revoke(net.db, uid, manager, int(parts[1]))
+                page = "partners"
+            else:
+                rotation.commit(net.db, uid, manager, parts[1])
+                page = "week"
+        except (ValueError, OverflowError) as exc:
+            return await call.answer(str(exc)[:180], show_alert=True)
+    if page.startswith("do:"):
+        try:
+            _, action, num = page.split(":")
+            page = hq.apply(net.db, uid, manager, action, int(num))
+        except (ValueError, OverflowError):
+            return await call.answer(
+                "Действие недоступно или уже выполнено", show_alert=True
+            )
+    if page in ("on", "off"):
+        with net.db:
+            if page == "on":
+                net.db.execute(
+                    "INSERT OR IGNORE INTO alerts VALUES(?,?)", (uid, time.time())
+                )
+            else:
+                net.db.execute("DELETE FROM alerts WHERE uid=?", (uid,))
+        page = "home"
+    if page.startswith(("pick_", "buy_")):
+        sku = page.split("_", 1)[1]
+        label = ITEMS.get(sku)
+        if not label or not call.from_user.username:
+            return await call.answer(
+                "Укажите username в настройках Telegram.", show_alert=True
+            )
+        dest = "@" + call.from_user.username
+        if page.startswith("pick_"):
+            text = f"{label} · {dest}\n\nОтправить заявку владельцу Солика? Он получит ваш ID и имя пользователя. Оплаты сейчас нет."
+            keyboard = InlineKeyboardMarkup(
+                inline_keyboard=[
+                    [
+                        premium_button(
+                            text="Отправить заявку", callback_data="menu:buy_" + sku
+                        )
+                    ],
+                    [premium_button(text="Отмена", callback_data="menu:home")],
+                ]
+            )
+        else:
+            with net.db:
+                row = net.db.execute(
+                    "INSERT OR IGNORE INTO requests(uid,item,recipient) VALUES(?,?,?)",
+                    (uid, label, dest),
+                )
+            if row.rowcount:
+                try:
+                    await bot.send_message(
+                        manager,
+                        f"Новая заявка №{row.lastrowid} · {label}\n{dest} · ID {uid}\n/start → Панель владельца → Заявки",
+                    )
+                except TelegramAPIError:
+                    pass
+            text = "Заявка сохранена" if row.rowcount else "Такая заявка уже есть"
+            keyboard = InlineKeyboardMarkup(
+                inline_keyboard=[
+                    [premium_button(text="Мои заявки", callback_data="menu:orders")],
+                    [premium_button(text="В меню", callback_data="menu:home")],
+                ]
+            )
+    elif page.startswith("event_"):
+        try:
+            event = net.event(int(page[6:]))
+            url = await destination(bot, event)
+        except (ValueError, TelegramAPIError):
+            await call.answer("Событие недоступно")
+            return
+        text = event["body"]
+        keyboard = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [premium_button(text="Открыть чат", url=url)],
+                [premium_button(text="К событиям", callback_data="menu:events")],
+            ]
+        )
+    else:
+        text, keyboard = menu(
+            page, net, call.from_user.id, username, manager, call.from_user.first_name
+        )
+    mode = (
+        "HTML"
+        if banner(page) == "partner"
+        and not page.startswith(("pick_", "buy_"))
+        or page == "home"
+        or hq.is_panel(page)
+        else None
+    )
+    await call.answer()
+    if len(text) > 950:
+        return await call.message.answer(text, parse_mode=mode, reply_markup=keyboard)
+    path = Path(__file__).with_name(banner(page) + ".png")
+    if not call.message.photo:
+        return await call.message.answer_photo(
+            FSInputFile(path), caption=text, parse_mode=mode, reply_markup=keyboard
+        )
+    try:
+        updated = await call.message.edit_media(
+            media=InputMediaPhoto(
+                media=cache.get(path) or FSInputFile(path),
+                caption=text,
+                parse_mode=mode,
+            ),
+            reply_markup=keyboard,
+        )
+        if isinstance(updated, Message) and updated.photo:
+            cache[path] = updated.photo[-1].file_id
+    except TelegramBadRequest as exc:
+        if "message is not modified" not in str(exc):
+            raise
+
+
+cache = {}
+
+
+@router.message(F.chat.type.in_({"group", "supergroup"}), F.reply_to_message, F.text)
+async def answer(message: Message, net, username, manager):
+    user = message.from_user
+    if (
+        not user
+        or user.is_bot
+        or staff(net.db, user.id, manager)
+        or message.sender_chat
+        or message.forward_origin
+    ):
+        return
+    if guess(
+        net.db,
+        message.chat.id,
+        message.reply_to_message.message_id,
+        user.id,
+        message.message_id,
+        message.text,
+    ):
+        await message.reply(
+            "🏆 Верно! Статус подарка или код победителя — в разделе «Мои призы».",
+            reply_markup=InlineKeyboardMarkup(
+                inline_keyboard=[[link("Мои призы", username + "?start=prizes")]]
+            ),
+        )
+
+
+async def destination(bot, event):
+    chat = await bot.get_chat(event["target"])
+    if not chat.username or chat.username != event["name"]:
+        raise ValueError("Адрес чата изменился. Менеджеру нужно проверить кампанию.")
+    return "https://t.me/" + chat.username
