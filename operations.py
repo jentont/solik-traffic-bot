@@ -11,6 +11,7 @@ MSK = timezone(timedelta(hours=3))
 
 def setup(db):
     db.executescript("""
+ CREATE TABLE IF NOT EXISTS checkout(uid INTEGER PRIMARY KEY,token TEXT,stage TEXT,dest TEXT,amount INTEGER,expires REAL);
  CREATE TABLE IF NOT EXISTS staff(uid INTEGER PRIMARY KEY);
  CREATE TABLE IF NOT EXISTS alerts(uid INTEGER PRIMARY KEY, since REAL);
  CREATE TABLE IF NOT EXISTS slots(id INTEGER PRIMARY KEY AUTOINCREMENT, chat INTEGER, start INTEGER, title TEXT, UNIQUE(chat,start));

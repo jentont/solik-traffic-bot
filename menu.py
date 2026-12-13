@@ -1,3 +1,4 @@
+import checkout
 import rewards
 import partners, rotation
 import headquarters as hq
@@ -7,6 +8,10 @@ from aiogram.exceptions import TelegramBadRequest
 
 
 def banner(page):
+    if page == "stars" or page.startswith("st:"):
+        return "stars"
+    if page in ("gifts", "pick_bear", "pick_heart", "buy_bear", "buy_heart"):
+        return "gifts"
     if hq.is_panel(page):
         return "panel"
     if page in ("events", "prizes") or page.startswith("event_"):
@@ -96,30 +101,29 @@ def menu(page, net, uid, username, owner=0, name="друг"):
     elif page in ("stars", "gifts"):
         stars = page == "stars"
         name = os.getenv("TRAFFIC_SHOP" if stars else "TRAFFIC_GIFTS", "").lstrip("@")
-        text = "Telegram Stars" if stars else "Подарки Telegram"
-        if re.fullmatch(r"[A-Za-z0-9_]{5,32}", name):
-            text += "\n\nПолучателя и итоговую цену проверь в магазине перед оплатой."
-            rows = [
+        if stars:
+            text = "Кому отправить звёзды?\n\nВыбери свой аккаунт или укажи @username другого человека."
+            rows = [[key("Себе", "st:me"), key("Другому", "st:other")]]
+        else:
+            text = "Подарки Telegram"
+        if re.fullmatch("[a-zA-Z0-9_]{5,32}", name):
+            rows.append(
                 [
                     link(
-                        "Перейти к покупке",
+                        "Открыть магазин отдельно" if stars else "Перейти к покупке",
                         name + ("?start=solik_stars" if stars else ""),
                     )
                 ]
-            ]
-        else:
-            text += "\n\nВыбери вариант для заявки на свой @username. Цену согласуем отдельно. Деньги не списываются."
-            rows = [
-                [key(label, "pick_" + sku)]
-                for sku, label in ITEMS.items()
-                if sku.startswith("s") == stars
-            ]
+            )
+        elif not stars:
+            text += "\n\nЗаявка на свой @username. Цену согласуем отдельно."
+            rows = [[key(ITEMS[sku], "pick_" + sku)] for sku in ("bear", "heart")]
         rows.append([key("Мои заявки", "orders")])
     elif page == "orders":
         text = "Последние заявки\n" + "\n".join(
-            f"№{i} · {item} · {state}"
-            for i, item, state in db.execute(
-                "SELECT id,item,state FROM requests WHERE uid=? ORDER BY id DESC LIMIT 8",
+            f"№{i} · {item} → {dest} · {state}"
+            for i, item, dest, state in db.execute(
+                "SELECT id,item,recipient,state FROM requests WHERE uid=? ORDER BY id DESC LIMIT 8",
                 (uid,),
             )
         )
@@ -204,6 +208,8 @@ async def navigate(call: CallbackQuery, net, username, bot, manager):
     page = call.data[5:]
     uid = call.from_user.id
     partners.remember(net.db, uid, call.from_user.username)
+    if not page.startswith("st:"):
+        checkout.clear(net.db, uid)
     if page.startswith(("grant:", "revoke:", "approve:")):
         if uid != manager:
             return await call.answer("Нет доступа", show_alert=True)
@@ -237,8 +243,29 @@ async def navigate(call: CallbackQuery, net, username, bot, manager):
             else:
                 net.db.execute("DELETE FROM alerts WHERE uid=?", (uid,))
         page = "home"
-    if page.startswith(("pick_", "buy_")):
+    if page.startswith("st:"):
+        try:
+            text, result = checkout.choose(net.db, uid, call.from_user.username, page)
+        except ValueError as exc:
+            return await call.answer(str(exc), show_alert=True)
+        if isinstance(result, InlineKeyboardMarkup):
+            keyboard = result
+        else:
+            if result:
+                try:
+                    await bot.send_message(manager, result)
+                except TelegramAPIError:
+                    pass
+            keyboard = InlineKeyboardMarkup(
+                inline_keyboard=[
+                    [premium_button(text="Мои заявки", callback_data="menu:orders")],
+                    [premium_button(text="В меню", callback_data="menu:home")],
+                ]
+            )
+    elif page.startswith(("pick_", "buy_")):
         sku = page.split("_", 1)[1]
+        if sku.startswith("s"):
+            return await call.answer("Открой покупку заново", show_alert=True)
         label = ITEMS.get(sku)
         if not label or not call.from_user.username:
             return await call.answer(

@@ -10,7 +10,12 @@ with sync_playwright() as p:
             "Напоминать о раздачах",
             "Отключить напоминания",
             "Купить звёзды",
-            "50 звёзд",
+            "Другому",
+            "Далее",
+            "100",
+            "Сменить получателя",
+            "Себе",
+            "50",
             "Отмена",
             "Владелец",
             "Панель владельца",
@@ -22,5 +27,11 @@ with sync_playwright() as p:
             assert t.evaluate("document.body.scrollWidth") == width
             if name == "Напоминать о раздачах":
                 t.screenshot(path="buttons.png" if theme == "dark" else "light.png")
+            if name == "Далее":
+                t.locator("input").fill("@test_friend")
+            if name == "Сменить получателя":
+                assert "@test_friend" in t.locator("#copy").inner_text()
+            if name == "Отмена":
+                assert "@solik_demo" in t.locator("#copy").inner_text()
             t.get_by_text(name, exact=True).first.click(timeout=1800)
     b.close()

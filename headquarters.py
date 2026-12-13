@@ -207,14 +207,14 @@ def screen(page, db, uid, owner, key):
     elif section in ("queue", "archive"):
         opened = section == "queue"
         data, more = items(
-            "SELECT id,item,recipient FROM requests WHERE state="
+            "SELECT id,item,recipient,uid FROM requests WHERE state="
             + ("'ожидает' ORDER BY id" if opened else "'закрыта' ORDER BY id DESC")
         )
         text = title("Ждут ответа" if opened else "Архив заявок")
         if not data:
             text += "\n\nЗдесь пока пусто."
-        for i, item, recipient in data:
-            text += f"\n\n№{i} · {escape(item)} · {escape(recipient)}"
+        for i, item, recipient, buyer in data:
+            text += f"\n\n№{i} · {escape(item)} → {escape(recipient)}\nПокупатель · <code>{buyer}</code>"
             if opened:
                 rows.append([key(f"Закрыть №{i}", f"close:{i}")])
         rows.append(

@@ -2,42 +2,22 @@
 <style>
 *{box-sizing:border-box}
 body{margin:0;overflow:hidden;background:#202a3a;color:#f8f9fc;font-family:"Segoe UI",sans-serif}
-#paper{position:absolute;inset:0;background:linear-gradient(115deg,#292e36 3%,#182335 78%);overflow:hidden}
-#paper img{position:absolute;width:6.6vw;opacity:.058}
-.cat:after{content:"";position:absolute;inset:0;background:white;clip-path:polygon(13% 27%,16% 17%,32% 26%,48% 21%,65% 22%,83% 12%,86% 31%,79% 36%,62% 39%,45% 43%,29% 41%)}.cat{position:absolute;width:42vw;right:3.5vw;bottom:2vw;transform:rotate(4deg)}
-.cat:before{content:"";position:absolute;inset:0;background:white;clip-path:polygon(9% 33%,6% 19%,12% 14%,32% 25%,50% 20%,65% 21%,83% 9%,89% 29%,84% 52%,20% 54%)}
-.cat img{position:relative;width:100%;display:block}
-.star{mask:center/contain no-repeat url(telegram-star.png);background:#ffca4a;width:100%;height:100%}
-.cat>img{filter:contrast(1.6)}.pin{position:absolute;z-index:2;right:9.5%;top:12%;width:18%;aspect-ratio:1;filter:drop-shadow(0 .32vw #ae7220)}
-main{position:absolute;top:48%;left:6%;transform:translateY(-50%)}
-h1{font:900 11vw/1 "Segoe UI";letter-spacing:-.034em;margin:0 0 2.7vw}
-.label{display:flex;align-items:center;gap:1vw;font:bold 4.3vw/1 "Segoe UI";letter-spacing:-.03em;color:#ced7e4}
-.label img,.label .star{width:5vw;height:5vw}
-.avatar main{display:none}.avatar .cat{width:81vw;right:8.5vw;bottom:7vw;transform:rotate(0)}
-.avatar #paper{background:#3a485e}
+.cat{position:absolute}.cat img{width:100%;display:block}
+body{height:100vh;background:#12161d url(sky.png) center/cover no-repeat}
+.cat{width:24%;left:38.5%;top:3%;bottom:auto;right:auto;transform:none;filter:drop-shadow(0 0 .55vw #c6d4f344)}
+.avatar .cat{width:85%;left:9%;top:7%;transform:none}
+.avatar main{display:none}
+main{position:absolute;top:52%;width:100%;text-align:center}
+h1{margin:0;font:900 14vw/1 'Segoe UI';letter-spacing:.015em;transform:scaleX(.76);background:linear-gradient(#fff 35%,#a4b5d6);color:transparent;background-clip:text;filter:drop-shadow(0 .35vw .35vw #080a10)}
+.label{margin-top:2.1vw;display:flex;align-items:center;justify-content:center;gap:2vw;font:700 2.75vw/1 'Segoe UI';letter-spacing:.4em;color:#bdc2cb}
+.label:before,.label:after{content:'';width:11vw;height:1px;background:#838995}
 </style>
-<div id="paper"></div>
+<div class="cat"><img src="mascot.png"></div>
 <main><h1></h1><div class="label"></div></main>
-<div class="cat"><img src="mascot.png"><div class="pin"><div class="star"></div></div></div>
 <script>
 const mode=location.hash.slice(1)
 document.body.className=mode
-const [title,subtitle,icon,size]=({
- avatar:['','','star',11],solik:['Солик','Telegram Stars','star',15],
- events:['Раздачи','Игры и призы','gift',11.2],
- partner:['Партнёрам','Чаты и статистика','users',8.75],
- panel:['Штаб','Управление','dashboard',15]
-})[mode]
-const heading=document.querySelector('h1')
-heading.textContent=title
-heading.style.fontSize=size+'vw'
-document.querySelector('.label').innerHTML=(icon==='star'?'<div class="star"></div>':'<img src="icons/'+icon+'.png">')+subtitle
-const icons=['send','gift','trophy','star','heart','chat','calendar','bell','users','star','gift']
-for(let i=0;i<90;i++){
- const item=new Image()
- item.src='icons/'+icons[i%icons.length]+'.png'
- let row=Math.floor(i/9)
- item.style.cssText='left:'+((i%9)*12+(row%2)*6-3)+'vw;top:'+(row*10-2)+'vw;transform:rotate('+(i*29%74-37)+'deg) scale('+(0.61+i*7%9/21)+')'
- document.querySelector('#paper').append(item)
-}
+const title={solik:'СОЛИК',stars:'ЗВЁЗДЫ',gifts:'ПОДАРКИ',panel:'ШТАБ',events:'РАЗДАЧИ',partner:'ПАРТНЁРАМ',avatar:''}[mode]
+document.querySelector('h1').textContent=title
+document.querySelector('.label').textContent=mode==='solik'?'TELEGRAM STARS':'СОЛИК'
 </script>

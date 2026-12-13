@@ -56,6 +56,11 @@ LABELS = {
     "Перейти к покупке": "cart",
     "Добавить в группу": "user_plus",
     "Мои призы": "trophy",
+    "Себе": "user_plus",
+    "Другому": "users",
+    "Изменить количество": "star",
+    "Сменить получателя": "users",
+    "Отправить заявку": "send",
     "Отмена": "cross",
     "К событиям": "arrow_left",
 }
@@ -64,6 +69,8 @@ LABELS = {
 def premium_button(*, text, callback_data=None, url=None):
     tab = (callback_data or "").removeprefix("menu:")
     icon = LABELS.get(text) or TABS.get(tab.split(":")[0])
+    if tab.startswith("st:") and text.isdecimal():
+        icon = "star"
     if not icon:
         icon = (
             "star"
@@ -76,7 +83,13 @@ def premium_button(*, text, callback_data=None, url=None):
         text=text,
         callback_data=callback_data,
         url=url,
-        icon_custom_emoji_id=IDS[icon]
+        icon_custom_emoji_id=(
+            {
+                "Другому": "5397658518130043369",
+                "Сменить получателя": "5397658518130043369",
+            }.get(text)
+            or IDS[icon]
+        )
         if os.getenv("SOLIK_PREMIUM", "1") != "0"
         else None,
     )

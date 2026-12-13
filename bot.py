@@ -2,6 +2,7 @@ from dotenv import load_dotenv
 from pathlib import Path
 
 load_dotenv(Path(__file__).with_name(".env"), encoding="utf-8-sig")
+import checkout
 import rewards
 import rotation
 import partners
@@ -99,6 +100,7 @@ async def handle(
     uid, cid = message.from_user.id, message.chat.id
     try:
         if message.chat.type == "private":
+            checkout.clear(net.db, uid)
             partners.remember(net.db, uid, message.from_user.username)
             if cmd == "services" or (
                 cmd == "start" and args in ("", "prizes", "services")
@@ -286,6 +288,7 @@ async def handle(
 
 
 dp.include_router(rewards.router)
+dp.include_router(checkout.router)
 dp.include_router(operations.router)
 dp.include_router(forms.router)
 dp.include_router(router)

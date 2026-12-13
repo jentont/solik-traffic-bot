@@ -91,7 +91,9 @@ def build():
                             [
                                 k.text,
                                 (k.callback_data or "menu:demo").removeprefix("menu:"),
-                                reverse.get(k.icon_custom_emoji_id),
+                                "username"
+                                if k.text == "Другому"
+                                else reverse.get(k.icon_custom_emoji_id),
                             ]
                             for k in row
                         ]

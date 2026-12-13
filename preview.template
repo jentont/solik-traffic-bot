@@ -1,16 +1,37 @@
 <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Солик · Демо</title>
 <style>
 *{box-sizing:border-box}body{margin:0;color:#fff;background:radial-gradient(ellipse at top,#252c37,#101319 70%);background-color:#0c0d11;font:16px/1.4 'Segoe UI',sans-serif}main{width:min(460px,96%);margin:4vh auto}header,nav,section{display:flex;align-items:center;gap:5px}header{padding:15px 5px;gap:12px}header img{width:46px;border-radius:50%}small{color:#aaaeb9}article{background:#202630;border-radius:18px 18px 6px 6px;overflow:hidden}article>img{display:block;width:100%}p{margin:0;padding:16px;white-space:pre-line;overflow-wrap:anywhere}button{flex:1;background:#2c323c;color:white;border:0;border-radius:7px;padding:13px 4px;font:bold 14px 'Segoe UI';cursor:pointer}button:hover{background:#42434e}section{margin-top:5px}nav button{background:#191e26;color:#aaa}nav .active{background:#dde4ee;color:#141414}footer{font-size:13px;color:#acadb6;text-align:center;margin:15px}section button{display:flex;align-items:center;justify-content:center;gap:6px;padding:10px 3px}section button img{width:22px;height:22px}html{min-height:100%}body{margin:0;min-height:100vh}main{margin:0 auto;padding:18px 0}article>img{max-height:none}#copy{font-size:15px;padding:14px 16px;line-height:1.48}#copy>b{font-size:18px}#copy img{width:20px;vertical-align:-4px}blockquote{display:inline-block;width:100%;background:#9aacbf17;border-left:3px solid #9aacbf;margin:0;padding:8px 11px;border-radius:5px;box-sizing:border-box}#copy i{color:#b7bac4;font-size:14px}section button{min-height:44px;font-size:clamp(13px,3.6vw,15px)}section button img{width:21px;height:21px}section:first-child button{background:#39475c}section button:hover{background:#47566b}nav{gap:0;background:#191e26;padding:3px;border-radius:10px}nav button{padding:9px 1px}header{padding:10px 4px}footer{font-size:12px} @media(prefers-color-scheme:light){body{background:#e6eaf0;color:#111}article,section button,section:first-child button,nav,nav button{background:white;color:#16171b}nav .active,section button:hover{background:#d3dce8}section img,#copy img{filter:invert(1)}blockquote{background:#e9edf1;border-color:#586c82}#copy i,footer,small{color:#505664}}
-nav button{font-size:clamp(10px,3.15vw,13px)}</style>
+nav button{font-size:clamp(10px,3.15vw,13px)}form{display:flex;gap:6px;margin:4px 0 10px}input{width:66%;font:inherit;border:1px solid #8191a5;background:transparent;color:inherit;padding:9px;border-radius:8px}form button{background:#41536b;color:white}</style>
 <main><nav><button onclick="selectRole(3)">Участник</button><button onclick="selectRole(4)">Партнёр</button><button onclick="selectRole(2)">Помощник</button><button onclick="selectRole(1)">Владелец</button></nav>
 <header><img src="avatar.png"><div><b>Солик</b><br><small>бот</small></div></header>
 <article><img src="solik.png"><p id="copy"></p></article><div id="buttons"></div><footer>Демо · Данные вымышлены, отправка отключена</footer></main>
 <script>
-const pages=PAGES_JSON,items=ITEMS_JSON;let user,enabled=0;
+const pages=PAGES_JSON,items=ITEMS_JSON;let dest,qty,user,enabled=0;
 function selectRole(n){user=n;enabled=0;document.querySelectorAll('nav button').forEach((b,i)=>b.classList.toggle('active',[3,4,2,1][i]===n));show('home')}
 function show(id){
 if(['on','off'].includes(id)){enabled=Number(id==='on');id='home'}
 let [text,art,rows]=pages[''+user+enabled+id]||['Демонстрация перехода в Telegram','solik',[[['В меню','home']]]];
+
+document.querySelector('form')?.remove()
+if(id.startsWith('st:')){
+ art='stars'
+ if(id==='st:me'){dest='@solik_demo';id='st:amount'}
+ const back=[['Сменить получателя','stars','username']]
+ const cancel=[['Отмена','home','cross']]
+ if(id==='st:other'||id==='st:amount'){
+ const other=id==='st:other'
+ text=other?'Кому отправить звёзды?\n\nПришли @username получателя.':'Получатель · '+dest+'\n\nСколько звёзд отправить?'
+ rows=other?[[['Назад','stars','arrow_left']],cancel]:[[50,100,250],[500,1000,2500]].map(a=>a.map(n=>[String(n),'st:'+n,'item_star'])).concat([back,cancel])
+ const f=document.createElement('form')
+ f.innerHTML='<input required aria-label="Ввод" '+(other?'placeholder="@username" pattern="@[A-Za-z][A-Za-z0-9_]{3,30}[A-Za-z0-9]"':'type="number" placeholder="От 50 до 100 000" min="50" max="100000"')+'><button>Далее</button>'
+ f.onsubmit=e=>{e.preventDefault();const v=f.firstChild.value;if(other)dest=v.toLowerCase();show(other?'st:amount':'st:'+v)}
+ document.querySelector('article').after(f)
+ }else{
+ qty=id.slice(3)
+ text='Проверь заявку\n\nПолучатель · '+dest+'\nЗвёзды · '+qty+'\n\nЦена согласуется отдельно. Деньги не списываются.'
+ rows=[[['Отправить заявку','sent','send']],[['Изменить количество','st:amount','item_star']],back,cancel]
+ }
+}
 if(id.startsWith('pick_')){text=items[id.slice(5)]+' · @demo\n\nОтправить заявку владельцу Солика? Оплаты сейчас нет.';rows=[[['Отправить заявку','sent']],[['Отмена','home']]]}
 if(id.startsWith('form:')){art='panel';text='В Telegram Солик запросит данные ответом на сообщение. В демо ввод отключён.';rows=[[['В штаб','panel','dashboard']]]}
 if(/^(approve|revoke|do):/.test(id))text='Действие подтверждено в демо. Данные бота не изменились.',art='panel',rows=[[['В штаб','panel','dashboard']]];
@@ -23,7 +44,7 @@ if(id==='home'||art==='partner'||art==='panel'){
  let image=new Image();image.src='icons/'+({1:'star',3:'calendar',9:'dashboard',5:'bell',6:'bell_off'}[tag.getAttribute('emoji-id')])+'.png';image.alt=tag.textContent;tag.replaceWith(image)
  }
 }else copy.textContent=text;let box=document.getElementById('buttons');box.replaceChildren();
-for(let row of rows){let s=document.createElement('section');box.append(s);for(let [label,to,icon] of row){let b=document.createElement('button');let pic=new Image();pic.alt='';pic.src='icons/'+(icon||({home:'arrow_left',sent:'send'}[to]))+'.png';b.append(pic,label);b.onclick=()=>show(to);s.append(b)}}}
+for(let row of rows){let s=document.createElement('section');box.append(s);for(let [label,to,icon] of row){let b=document.createElement('button');let pic=new Image();pic.alt='';pic.src='icons/'+(icon||({home:'arrow_left',sent:'send'}[to]))+'.png';if(icon==='star')pic.src='icons/item_star.png';b.append(pic,label);b.onclick=()=>show(to);s.append(b)}}}
 if(location.hash==='#owner'){selectRole(1);show('panel')}else selectRole(3)
 </script></html>
 
