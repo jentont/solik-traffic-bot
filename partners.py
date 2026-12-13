@@ -1,8 +1,7 @@
 from operations import readiness
-import re, os
+import re
 from html import escape
 from operations import stamp
-from icons import premium_button
 
 
 def setup(db):
@@ -102,12 +101,9 @@ def cabinet(db, uid, page, key):
             [key("Ваше расписание", "myslots")],
             [key("Статистика переходов", "mytraffic")],
         ]
-        for var, label in [("SUPPORT", "Поддержка"), ("BLOG", "Блог для партнёров")]:
-            handle = os.getenv("TRAFFIC_" + var, "").lstrip("@")
-            if re.fullmatch(r"[\w]{5,32}", handle, re.ASCII):
-                rows.append([premium_button(text=label, url="https://t.me/" + handle)])
-        if not rows[-1][0].url:
-            rows.append([key("Как подключить чат", "partner")])
+        rows.extend(
+            [[key("Поддержка", "helpdesk")], [key("Как подключить чат", "partner")]]
+        )
         return text, rows
     if tab == "myslots":
         text = "<b>Ваше расписание · МСК</b>"

@@ -6,13 +6,27 @@ nav button{font-size:clamp(10px,3.15vw,13px)}form{display:flex;gap:6px;margin:4p
 <header><img src="avatar.png"><div><b>Солик</b><br><small>бот</small></div></header>
 <article><img src="solik.png"><p id="copy"></p></article><div id="buttons"></div><footer>Демо · Данные вымышлены, отправка отключена</footer></main>
 <script>
-const pages=PAGES_JSON,items=ITEMS_JSON;let dest,qty,user,enabled=0;
+const pages=PAGES_JSON,items=ITEMS_JSON;const wallets={};let dest,qty,user,enabled=0;
 function selectRole(n){user=n;enabled=0;document.querySelectorAll('nav button').forEach((b,i)=>b.classList.toggle('active',[3,4,2,1][i]===n));show('home')}
 function show(id){
 if(['on','off'].includes(id)){enabled=Number(id==='on');id='home'}
 let [text,art,rows]=pages[''+user+enabled+id]||['Демонстрация перехода в Telegram','solik',[[['В меню','home']]]];
 
 document.querySelector('form')?.remove()
+const w=wallets[user]??={sum:0,log:[]}
+if(id.startsWith('sim:')){
+ const method={ton:'TON',send:'@send',rub:'Рубли'}[id.split(':')[2]]
+ w.sum+=500;w.log.unshift('+500 · '+method)
+ return show('balance')
+}
+if(id==='stars'||id==='home')qty=null
+if(id==='balance'&&qty)rows=[rows[0],[['Вернуться к заказу','st:'+qty,'cart']],...rows.slice(2)]
+if(id==='balance')text='Демо · '+w.sum+' тестовых единиц\n\nПополнение на 500 единиц без реального платежа.\n'+w.log.slice(0,6).join('\n')
+if(id==='simPay'&&qty&&w.sum>=qty){
+ w.sum-=qty;w.log.unshift('−'+qty+' · '+dest)
+ text='Тестовая покупка · '+qty+' ⭐ → '+dest+'\nОстаток · '+w.sum+'\nРеальные звёзды не отправлялись.'
+ qty=null;art='stars';rows=[[['Тестовый баланс','balance','cart']],[['В меню','home','arrow_left']]]
+}
 if(id.startsWith('st:')){
  art='stars'
  if(id==='st:me'){dest='@solik_demo';id='st:amount'}
@@ -28,8 +42,8 @@ if(id.startsWith('st:')){
  document.querySelector('article').after(f)
  }else{
  qty=id.slice(3)
- text='Проверь заявку\n\nПолучатель · '+dest+'\nЗвёзды · '+qty+'\n\nЦена согласуется отдельно. Деньги не списываются.'
- rows=[[['Отправить заявку','sent','send']],[['Изменить количество','st:amount','item_star']],back,cancel]
+ text='Демо · '+dest+'\nЗвёзды · '+qty+'\nК списанию · '+qty+' тестовых единиц\nБаланс · '+w.sum+'\nРеальных списаний и выдачи нет.'
+ rows=[[w.sum>=qty?['Тестовая покупка','simPay','send']:['Пополнить тестовый баланс','balance','cart']],[['Изменить количество','st:amount','item_star']],back,cancel]
  }
 }
 if(id.startsWith('pick_')){text=items[id.slice(5)]+' · @demo\n\nОтправить заявку владельцу Солика? Оплаты сейчас нет.';rows=[[['Отправить заявку','sent']],[['Отмена','home']]]}

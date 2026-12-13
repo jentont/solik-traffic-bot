@@ -25,9 +25,7 @@ def build():
     for i in range(1, 4):
         partners.grant(db, 1, 1, i + 3, -i)
         partners.remember(db, i + 3, "demo" + str(i))
-    os.environ["TRAFFIC_SUPPORT"] = "SolutionsSupportBot"
-    os.environ["TRAFFIC_BLOG"] = "demo_blog"
-
+    os.environ["SOLIK_DEMO"]="1"
     for i in range(3):
         db.execute(
             "INSERT INTO requests(uid,item,recipient) VALUES (?,?,?)",
@@ -61,6 +59,8 @@ def build():
                 "prizes",
                 "events",
                 "services",
+                "balance",
+                "helpdesk",
                 "partner",
                 "cabinet",
                 "myslots",

@@ -20,6 +20,7 @@ from aiogram.filters import Command, CommandObject
 from aiogram.types import InlineKeyboardMarkup, Message
 
 from network import Network
+from storage import manager_id, database_path
 from menu import router, menu, destination, banner
 import games
 
@@ -284,6 +285,71 @@ async def handle(
         )
 
 
+@dp.message(Command("help", "paysupport", "answer", "tickets"))
+async def helpdesk(
+    message: Message, command: CommandObject, net: Network, manager: int, bot: Bot
+):
+    if message.chat.type != "private":
+        return
+    uid = message.from_user.id
+    args = (command.args or "").strip()
+    db = net.db
+    if command.command in ("help", "paysupport"):
+        checkout.clear(db, uid)
+        if not 1 <= len(args) <= 1500:
+            return await message.answer(
+                "Напиши /help и вопрос в одном сообщении до 1500 знаков. Ответ придёт сюда. Не отправляй пароли и коды."
+            )
+        with db:
+            if db.execute(
+                "SELECT 1 FROM tickets WHERE uid=? AND created>unixepoch()-60", (uid,)
+            ).fetchone():
+                return await message.answer(
+                    "Следующий вопрос можно отправить через минуту."
+                )
+            ticket = db.execute(
+                "INSERT INTO tickets(uid,question) VALUES(?,?)", (uid, args)
+            ).lastrowid
+        try:
+            await bot.send_message(
+                manager,
+                f"Вопрос №{ticket} · ID {uid}\n{args}\n\n/answer {ticket} текст ответа",
+            )
+        except TelegramAPIError:
+            pass
+        return await message.answer(f"Вопрос №{ticket} сохранён. Ответ придёт сюда.")
+    if uid != manager:
+        return
+    if command.command == "tickets":
+        rows = db.execute(
+            "SELECT id,question FROM tickets WHERE reply IS NULL ORDER BY id LIMIT 10"
+        ).fetchall()
+        return await message.answer(
+            "\n\n".join(f"№{i} · {q[:240]}\n/answer {i} текст" for i, q in rows)
+            or "Новых вопросов нет."
+        )
+    ref, _, body = args.partition(" ")
+    row = db.execute(
+        "SELECT uid FROM tickets WHERE id=? AND reply IS NULL", (ref,)
+    ).fetchone()
+    if (
+        not ref.isascii()
+        or not ref.isdecimal()
+        or not row
+        or not 1 <= len(body.strip()) <= 3000
+    ):
+        return await message.answer("Проверь номер и текст. Формат /answer номер ответ")
+    try:
+        await bot.send_message(row[0], f"Поддержка Солика · №{ref}\n{body}")
+    except TelegramAPIError:
+        return await message.answer(
+            "Доставка не подтверждена. Обращение осталось открытым."
+        )
+    with db:
+        db.execute("UPDATE tickets SET reply=? WHERE id=?", (body, ref))
+    await message.answer("Ответ отправлен.")
+
+
 dp.include_router(rewards.router)
 dp.include_router(checkout.router)
 dp.include_router(operations.router)
@@ -296,10 +362,7 @@ async def main():
 
     try:
         validate_token(os.getenv("TRAFFIC_TOKEN", ""))
-        if (
-            not 0 < int(os.getenv("TRAFFIC_MANAGER", "0")) < 2**52
-            or rewards.limit() < 0
-        ):
+        if not 0 < manager_id() < 2**52 or rewards.limit() < 0:
             raise ValueError()
     except (TokenValidationError, ValueError):
         raise SystemExit(
@@ -310,7 +373,11 @@ async def main():
         if os.getenv("SOLIK_CHECK"):
             print(f"Подключение к @{profile.username} подтверждено.")
             return
-        net = Network(Path(__file__).with_name("network.sqlite"))
+        if checkout.sandbox() and rewards.limit() != 0:
+            raise SystemExit("В демо TRAFFIC_GIFT_CAP должен быть равен 0")
+        path = database_path(checkout.sandbox())
+        print(f"База Солика · {path}", flush=True)
+        net = Network(path)
         payout = asyncio.create_task(rewards.worker(bot, net))
         worker = asyncio.create_task(operations.reminders(bot, net))
         launcher = asyncio.create_task(rotation.launch(bot, net))
@@ -318,7 +385,7 @@ async def main():
             await dp.start_polling(
                 bot,
                 net=net,
-                manager=int(os.environ["TRAFFIC_MANAGER"]),
+                manager=manager_id(),
                 username=profile.username,
                 handle_as_tasks=False,
             )

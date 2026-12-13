@@ -1,5 +1,6 @@
 """Покупатель идентифицируется по Telegram ID, получатель — по проверенному формату имени."""
 
+import os
 import re
 import secrets
 import time
@@ -58,6 +59,20 @@ def screen(db, uid, stage, dest="", amount=0):
             [key("Отправить заявку", "submit")],
             [key("Изменить количество", "amount")],
         ]
+    if sandbox():
+        if stage == "confirm":
+            text = f"Демо · {dest}\nЗвёзды · {amount}\nК списанию · {amount} тестовых единиц\nБаланс · {balance(db, uid)}\nРеальных списаний и выдачи нет."
+            rows[0] = (
+                [key("Тестовая покупка", "simulate")]
+                if balance(db, uid) >= amount
+                else [
+                    premium_button(
+                        text="Пополнить тестовый баланс", callback_data="menu:balance"
+                    )
+                ]
+            )
+        else:
+            text = "Демо · без оплаты и выдачи\n" + text
     rows.extend(
         [
             [
@@ -95,7 +110,11 @@ def choose(db, uid, username, page):
         return screen(db, uid, "confirm", dest, quantity(action))
     if r["stage"] == "confirm" and action == "amount":
         return screen(db, uid, "amount", dest)
-    if r["stage"] != "confirm" or action != "submit":
+    if sandbox() and action == "resume" and r["stage"] == "confirm":
+        return screen(db, uid, "confirm", dest, r["amount"])
+    if sandbox() and action == "simulate" and r["stage"] == "confirm":
+        return spend(db, uid, r)
+    if sandbox() or r["stage"] != "confirm" or action != "submit":
         raise ValueError("Открой покупку заново.")
     label = f"{r['amount']} ⭐ Telegram Stars"
     with db:
@@ -137,4 +156,77 @@ async def receive(message, net):
         FSInputFile(Path(__file__).with_name("stars.png")),
         caption=text,
         reply_markup=kb,
+    )
+
+
+def sandbox():
+    return os.getenv("SOLIK_DEMO") == "1"
+
+
+def balance(db, uid):
+    return db.execute(
+        "SELECT coalesce(sum(delta),0) FROM simulation WHERE uid=?", (uid,)
+    ).fetchone()[0]
+
+
+def wallet(db, uid, key):
+    text = f"Демо · {balance(db, uid)} тестовых единиц\n\nВыбери имитацию пополнения на 500 единиц. Настоящие деньги и звёзды не используются."
+    for delta, detail in db.execute(
+        "SELECT delta,detail FROM simulation WHERE uid=? ORDER BY rowid DESC LIMIT 6",
+        (uid,),
+    ):
+        text += f"\n{delta:+} · {detail}"
+    draft = current(db, uid)
+    resume = draft and draft["stage"] == "confirm"
+    token = secrets.token_hex(8)
+    return text, [
+        [key(name, f"sim:{token}:{source}") for source, name in SOURCES.items()],
+        [
+            key("Вернуться к заказу", f"st:{draft['token']}:resume")
+            if resume
+            else key("Купить звёзды", "stars")
+        ],
+    ]
+
+
+SOURCES = {"ton": "TON", "send": "@send", "rub": "Рубли"}
+
+
+def deposit(db, uid, page):
+    _, ref, source = page.split(":")
+    if not sandbox() or source not in SOURCES or not re.fullmatch("[a-f0-9]{16}", ref):
+        raise ValueError("Тестовый режим отключён.")
+    with db:
+        db.execute(
+            "INSERT OR IGNORE INTO simulation(uid,ref,delta,detail) VALUES(?,?,500,?)",
+            (uid, f"in:{uid}:{ref}", SOURCES[source]),
+        )
+
+
+def spend(db, uid, r):
+    if not sandbox():
+        raise ValueError("Демо отключено.")
+    amount = r["amount"]
+    detail = f"{amount} тестовых ⭐ → {r['dest']}"
+    with db:
+        row = db.execute(
+            """INSERT OR IGNORE INTO simulation(uid,ref,delta,detail)
+        SELECT uid,'out:'||token,-amount,? FROM checkout
+        WHERE uid=? AND token=? AND stage='confirm' AND expires>unixepoch() AND amount>0
+        AND amount<=(SELECT coalesce(sum(delta),0) FROM simulation WHERE uid=?)""",
+            (detail, uid, r["token"], uid),
+        )
+        if not row.rowcount:
+            raise ValueError(
+                "Недостаточно средств или заказ устарел. Открой тестовый баланс."
+            )
+        db.execute("DELETE FROM checkout WHERE uid=?", (uid,))
+    return (
+        f"Демо · {detail}\nОстаток · {balance(db, uid)}\nРеальные звёзды не отправлялись.",
+        InlineKeyboardMarkup(
+            inline_keyboard=[
+                [premium_button(text="Тестовый баланс", callback_data="menu:balance")],
+                [premium_button(text="В меню", callback_data="menu:home")],
+            ]
+        ),
     )

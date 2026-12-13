@@ -11,6 +11,8 @@ MSK = timezone(timedelta(hours=3))
 
 def setup(db):
     db.executescript("""
+ CREATE TABLE IF NOT EXISTS tickets(id INTEGER PRIMARY KEY, uid INTEGER, question TEXT, created INTEGER DEFAULT(unixepoch()),reply TEXT);
+ CREATE TABLE IF NOT EXISTS simulation(uid INTEGER, ref TEXT PRIMARY KEY, delta INTEGER, detail TEXT, created INTEGER DEFAULT(unixepoch()));
  CREATE TABLE IF NOT EXISTS checkout(uid INTEGER PRIMARY KEY,token TEXT,stage TEXT,dest TEXT,amount INTEGER,expires REAL);
  CREATE TABLE IF NOT EXISTS staff(uid INTEGER PRIMARY KEY);
  CREATE TABLE IF NOT EXISTS alerts(uid INTEGER PRIMARY KEY, since REAL);

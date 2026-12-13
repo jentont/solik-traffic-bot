@@ -17,6 +17,15 @@ with sync_playwright() as p:
             "Себе",
             "50",
             "Отмена",
+            "Купить звёзды",
+            "Другому",
+            "Далее",
+            "250",
+            "Пополнить тестовый баланс",
+            "Рубли",
+            "Вернуться к заказу",
+            "Тестовая покупка",
+            "Тестовый баланс",
             "Владелец",
             "Панель владельца",
             "Заявки",
@@ -30,6 +39,9 @@ with sync_playwright() as p:
             if name == "Далее":
                 t.locator("input").fill("@test_friend")
             if name == "Сменить получателя":
+                assert "@test_friend" in t.locator("#copy").inner_text()
+            if name == "Тестовый баланс":
+                assert "Остаток · 250" in t.locator("#copy").inner_text()
                 assert "@test_friend" in t.locator("#copy").inner_text()
             if name == "Отмена":
                 assert "@solik_demo" in t.locator("#copy").inner_text()

@@ -8,12 +8,14 @@ from aiogram.exceptions import TelegramBadRequest
 
 
 def banner(page):
-    if page == "stars" or page.startswith("st:"):
+    if page in ("stars", "balance") or page.startswith("st:"):
         return "stars"
     if page in ("gifts", "pick_bear", "pick_heart", "buy_bear", "buy_heart"):
         return "gifts"
     if hq.is_panel(page):
         return "panel"
+    if page == "helpdesk":
+        return "services"
     if page in ("prizes", "orders", "services"):
         return page
     if page == "events" or page.startswith("event_"):
@@ -100,27 +102,24 @@ def menu(page, net, uid, username, owner=0, name="друг"):
         text, rows = partners.cabinet(db, uid, page, key)
     elif hq.is_panel(page):
         text, rows = hq.screen(page, db, uid, owner, key)
-    elif page in ("stars", "gifts"):
-        stars = page == "stars"
-        name = os.getenv("TRAFFIC_SHOP" if stars else "TRAFFIC_GIFTS", "").lstrip("@")
-        if stars:
-            text = "Кому отправить звёзды?\n\nВыбери свой аккаунт или укажи @username другого человека."
-            rows = [[key("Себе", "st:me"), key("Другому", "st:other")]]
-        else:
-            text = "Подарки Telegram"
-        if re.fullmatch("[a-zA-Z0-9_]{5,32}", name):
-            rows.append(
-                [
-                    link(
-                        "Открыть магазин отдельно" if stars else "Перейти к покупке",
-                        name + ("?start=solik_stars" if stars else ""),
-                    )
-                ]
-            )
-        elif not stars:
-            text += "\n\nЗаявка на свой @username. Цену согласуем отдельно."
-            rows = [[key(ITEMS[sku], "pick_" + sku)] for sku in ("bear", "heart")]
+    elif page == "stars":
+        text = "Кому отправить звёзды?\n\nВыбери свой аккаунт или укажи @username другого человека."
+        rows = [
+            [key("Себе", "st:me"), key("Другому", "st:other")],
+            [key("Мои заявки", "orders")],
+        ]
+        if checkout.sandbox():
+            text += "\n\nДемо · реальные платежи и выдача отключены."
+            rows.insert(0, [key("Тестовый баланс", "balance")])
+    elif page == "balance" and checkout.sandbox():
+        text, rows = checkout.wallet(db, uid, key)
+    elif page == "gifts":
+        text = "Подарки Telegram\n\nЗаявка на свой @username. Цену согласуем отдельно."
+        rows = [[key(ITEMS[sku], "pick_" + sku)] for sku in ("bear", "heart")]
         rows.append([key("Мои заявки", "orders")])
+    elif page == "helpdesk":
+        text = "Поддержка Солика\n\nПришли /help и вопрос одним сообщением. Если вопрос по заказу, укажи его номер. Не присылай пароли и коды. Владелец увидит твой ID и ответит здесь."
+        rows = [[key("Мои заявки", "orders")]]
     elif page == "orders":
         text = "Последние заявки\n" + "\n".join(
             f"№{i} · {item} → {dest} · {state}"
@@ -189,17 +188,16 @@ def menu(page, net, uid, username, owner=0, name="друг"):
             )
         rows = [[key("Услуги", "services")]]
     else:
-        for env, label in [
-            ("EMOJI", "Создать эмодзи"),
-            ("SHOP", "Stars и Premium"),
-            ("GIFTS", "Подарки"),
-            ("DRAW", "Создать розыгрыш"),
-            ("SUPPORT", "Поддержка"),
-        ]:
-            name = os.getenv("TRAFFIC_" + env, "").lstrip("@")
-            if re.fullmatch(r"[A-Za-z0-9_]{5,32}", name):
-                rows.append([link(label, name)])
-        text = "Выберите услугу" if rows else "Каталог пока пуст."
+        text = "Все услуги Солика"
+        rows = [
+            [key("Купить звёзды", "stars"), key("Подарки", "gifts")],
+            [key("Раздачи", "events"), key("Мои призы", "prizes")],
+            [key("Провести игру в чате", "partner")],
+            [key("Мои заявки", "orders"), key("Поддержка", "helpdesk")],
+        ]
+        name = os.getenv("TRAFFIC_EMOJI", "").lstrip("@")
+        if re.fullmatch(r"[A-Za-z0-9_]{5,32}", name):
+            rows.append([link("Создать эмодзи", name)])
     if page != "home":
         rows.append([key("В меню", "home")])
     return text, InlineKeyboardMarkup(inline_keyboard=rows)
@@ -210,8 +208,16 @@ async def navigate(call: CallbackQuery, net, username, bot, manager):
     page = call.data[5:]
     uid = call.from_user.id
     partners.remember(net.db, uid, call.from_user.username)
-    if not page.startswith("st:"):
+    if not page.startswith("st:") and not (
+        checkout.sandbox() and (page == "balance" or page.startswith("sim:"))
+    ):
         checkout.clear(net.db, uid)
+    if page.startswith("sim:"):
+        try:
+            checkout.deposit(net.db, uid, page)
+        except ValueError:
+            return await call.answer("Демонстрация недоступна", show_alert=True)
+        page = "balance"
     if page.startswith(("grant:", "revoke:", "approve:")):
         if uid != manager:
             return await call.answer("Нет доступа", show_alert=True)
