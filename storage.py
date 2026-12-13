@@ -5,8 +5,29 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
+OWNER_ID = 5555577034
+MANAGER_ID = 8402526148
+
+
 def manager_id():
-    return int(os.getenv("TRAFFIC_MANAGER", "").strip() or "8402526148")
+    """Owner for dispatcher handlers. Migrate the original manager-only config."""
+    owner = os.getenv("TRAFFIC_OWNER", "").strip()
+    legacy = os.getenv("TRAFFIC_MANAGER", "").strip()
+    if owner:
+        return int(owner)
+    if legacy and int(legacy) != MANAGER_ID:
+        return int(legacy)
+    return OWNER_ID
+
+
+def setup_team(db):
+    if manager_id() != OWNER_ID:
+        return
+    with db:
+        db.execute("CREATE TABLE IF NOT EXISTS team_setup(version INTEGER PRIMARY KEY)")
+        if db.execute("INSERT OR IGNORE INTO team_setup VALUES(1)").rowcount:
+            db.execute("INSERT OR IGNORE INTO staff(uid) VALUES(?)", (MANAGER_ID,))
+        db.execute("DELETE FROM staff WHERE uid=?", (OWNER_ID,))
 
 
 def database_path(demo=False, root=Path(__file__).resolve().parent):

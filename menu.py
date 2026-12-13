@@ -3,9 +3,7 @@ import connections
 import rewards
 import partners, rotation
 import headquarters as hq
-from pathlib import Path
-from aiogram.types import InputMediaPhoto, FSInputFile
-from aiogram.exceptions import TelegramBadRequest
+from cards import show_card
 
 
 def banner(page):
@@ -352,30 +350,7 @@ async def navigate(call: CallbackQuery, net, username, bot, manager):
         )
     else:
         await call.answer()
-    if len(text) > 950:
-        return await call.message.answer(text, parse_mode=mode, reply_markup=keyboard)
-    path = Path(__file__).with_name(banner(page) + ".png")
-    if not call.message.photo:
-        return await call.message.answer_photo(
-            FSInputFile(path), caption=text, parse_mode=mode, reply_markup=keyboard
-        )
-    try:
-        updated = await call.message.edit_media(
-            media=InputMediaPhoto(
-                media=cache.get(path) or FSInputFile(path),
-                caption=text,
-                parse_mode=mode,
-            ),
-            reply_markup=keyboard,
-        )
-        if isinstance(updated, Message) and updated.photo:
-            cache[path] = updated.photo[-1].file_id
-    except TelegramBadRequest as exc:
-        if "message is not modified" not in str(exc):
-            raise
-
-
-cache = {}
+    return await show_card(call.message, banner(page), text, keyboard, mode, edit=True)
 
 
 @router.message(F.chat.type.in_({"group", "supergroup"}), F.reply_to_message, F.text)

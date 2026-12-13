@@ -35,3 +35,39 @@ class BannerTests(unittest.IsolatedAsyncioTestCase):
             photo = msg.answer_photo.await_args.args[0]
             self.assertEqual(Path(photo.path).name, art + ".png")
             self.assertTrue(Path(photo.path).is_file())
+
+    async def test_rejected_emoji_and_photo(self):
+        from aiogram.exceptions import TelegramBadRequest
+        from aiogram.methods import SendPhoto
+        from unittest.mock import patch
+        from cards import show_card
+        from menu import menu
+
+        net = Network(":memory:")
+        self.addCleanup(net.db.close)
+        with patch.dict("os.environ", SOLIK_PREMIUM="1"):
+            text, kb = menu("home", net, 7, "demo_bot", 7, "A&B")
+        bad = TelegramBadRequest(
+            method=SendPhoto(chat_id=7, photo="x"),
+            message="Bad Request: CUSTOM_EMOJI_INVALID",
+        )
+        msg = SimpleNamespace(
+            answer_photo=AsyncMock(side_effect=[bad, bad]), answer=AsyncMock()
+        )
+        with self.assertLogs("cards"):
+            await show_card(msg, "solik", text, kb, "HTML")
+        second = msg.answer_photo.await_args.kwargs
+        self.assertNotIn("tg-emoji", second["caption"])
+        self.assertIn("<b>", second["caption"])
+        self.assertIn("A&B", msg.answer.await_args.args[0])
+        for before, after in zip(
+            kb.inline_keyboard, second["reply_markup"].inline_keyboard, strict=True
+        ):
+            for a, b in zip(before, after, strict=True):
+                self.assertEqual(a.callback_data, b.callback_data)
+                self.assertIsNone(b.icon_custom_emoji_id)
+        msg.photo = True
+        msg.edit_media = AsyncMock(side_effect=[bad, True])
+        with self.assertLogs("cards"):
+            await show_card(msg, "solik", text, kb, "HTML", edit=True)
+        self.assertEqual(msg.edit_media.await_count, 2)

@@ -4,9 +4,9 @@ import os
 import re
 import secrets
 import time
-from pathlib import Path
+from cards import show_card
 from aiogram import Router, F
-from aiogram.types import InlineKeyboardMarkup, FSInputFile
+from aiogram.types import InlineKeyboardMarkup
 from icons import premium_button
 
 router = Router()
@@ -152,11 +152,7 @@ async def receive(message, net):
             text, kb = screen(net.db, uid, "confirm", r["dest"], quantity(message.text))
     except ValueError as exc:
         return await message.answer(str(exc))
-    await message.answer_photo(
-        FSInputFile(Path(__file__).with_name("stars.png")),
-        caption=text,
-        reply_markup=kb,
-    )
+    await show_card(message, "stars", text, kb)
 
 
 def sandbox():

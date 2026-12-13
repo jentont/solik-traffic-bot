@@ -11,7 +11,7 @@ import forms
 from icons import publish
 from icons import premium_button
 import operations
-from aiogram.types import FSInputFile
+from cards import show_card
 import asyncio
 import os
 
@@ -21,7 +21,7 @@ from aiogram.filters import Command, CommandObject
 from aiogram.types import InlineKeyboardMarkup, Message
 
 from network import Network
-from storage import manager_id, database_path
+from storage import manager_id, database_path, setup_team
 from menu import router, menu, destination, banner
 import games
 
@@ -136,11 +136,8 @@ async def handle(
                     manager,
                     message.from_user.first_name,
                 )
-                await message.answer_photo(
-                    FSInputFile(Path(__file__).with_name(banner(page) + ".png")),
-                    caption=text,
-                    parse_mode="HTML" if cmd == "start" and not args else None,
-                    reply_markup=kb,
+                await show_card(
+                    message, banner(page), text, kb, "HTML" if page == "home" else None
                 )
                 return
             if cmd == "start" and args:
@@ -300,7 +297,12 @@ async def handle(
             net.sent(token)
     except ValueError as error:
         await message.answer(str(error))
-    except TelegramAPIError:
+    except TelegramAPIError as exc:
+        if cmd in ("start", "services") and message.chat.type == "private":
+            print(f"Menu failed: {type(exc).__name__}", flush=True)
+            return await message.answer(
+                "Не удалось открыть меню. Попробуй /start через минуту."
+            )
         await message.answer(
             "Telegram не подтвердил действие. Проверьте права и статус публикации в отчёте."
         )
@@ -387,7 +389,7 @@ async def main():
             raise ValueError()
     except (TokenValidationError, ValueError):
         raise SystemExit(
-            "Проверьте TRAFFIC_TOKEN, TRAFFIC_MANAGER и TRAFFIC_GIFT_CAP в traffic-bot/.env"
+            "Проверьте TRAFFIC_TOKEN, TRAFFIC_OWNER и TRAFFIC_GIFT_CAP в traffic-bot/.env"
         )
     async with Bot(os.environ["TRAFFIC_TOKEN"]) as bot:
         profile = await bot.get_me()
@@ -399,6 +401,7 @@ async def main():
         path = database_path(checkout.sandbox())
         print(f"База Солика · {path}", flush=True)
         net = Network(path)
+        setup_team(net.db)
         payout = asyncio.create_task(rewards.worker(bot, net))
         worker = asyncio.create_task(operations.reminders(bot, net))
         launcher = asyncio.create_task(rotation.launch(bot, net))
