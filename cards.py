@@ -28,11 +28,14 @@ def simple_keyboard(kb):
 async def show_card(message, art, text, keyboard, mode=None, *, edit=False):
     path = Path(__file__).with_name(art + ".png")
     photo = path.is_file() and len(text.encode("utf-16-le")) <= 1900
-    for plain in (False, True):
-        if plain:
-            keyboard = simple_keyboard(keyboard)
-            if mode == "HTML":
-                text = re.sub(r"</?tg-emoji\b[^>]*>", "", text)
+    basic_text = re.sub(r"</?tg-emoji\b[^>]*>", "", text) if mode == "HTML" else text
+    basic_kb = simple_keyboard(keyboard)
+    variants = [(text, keyboard)]
+    if text != basic_text and basic_kb != keyboard:
+        variants.extend([(basic_text, keyboard), (text, basic_kb)])
+    if text != basic_text or basic_kb != keyboard:
+        variants.append((basic_text, basic_kb))
+    for attempt, (text, keyboard) in enumerate(variants):
         try:
             if not photo:
                 return await message.answer(
@@ -75,7 +78,7 @@ async def show_card(message, art, text, keyboard, mode=None, *, edit=False):
                 "other",
             )
             log.warning(
-                "Menu rejected: art=%s plain=%s category=%s", art, plain, category
+                "Menu rejected: art=%s attempt=%s category=%s", art, attempt, category
             )
     if mode == "HTML":
         text = unescape(re.sub(r"<[^>]+>", "", text))

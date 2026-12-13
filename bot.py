@@ -3,6 +3,7 @@ from pathlib import Path
 
 load_dotenv(Path(__file__).with_name(".env"), encoding="utf-8-sig")
 import checkout
+import icons
 import connections
 import rewards
 import rotation
@@ -56,6 +57,61 @@ async def tonaddress(message: Message, command: CommandObject, net, manager: int
         if address == "off"
         else f"Адрес сохранён. Проверь его в разделе Tonkeeper.\n{address}"
     )
+
+
+@dp.message(Command("emoji"))
+async def emoji_check(message: Message, bot: Bot, manager: int, username: str):
+    if message.chat.type != "private" or message.from_user.id != manager:
+        return
+    if not icons.enabled():
+        return await message.answer(
+            "Иконки отключены. Укажи SOLIK_PREMIUM=1 в BotHost и перезапусти бота."
+        )
+    await icons.refresh(bot, username)
+    lines = [
+        icons.source,
+        f"Доступно иконок · {sum(v not in icons.unavailable for v in icons.IDS.values())}/{len(icons.IDS)}"
+        if icons.checked
+        else "Не удалось проверить ID",
+    ]
+    if icons.source != "белый набор Солика":
+        lines.append("Для белых иконок отправь /whitepack.")
+    if icons.IDS["star"] not in icons.unavailable:
+        for kind in ("Кнопка", "Текст"):
+            try:
+                if kind == "Кнопка":
+                    kb = InlineKeyboardMarkup(
+                        inline_keyboard=[
+                            [
+                                premium_button(
+                                    text="Купить звёзды", callback_data="menu:stars"
+                                )
+                            ]
+                        ]
+                    )
+                    result = await message.answer("Проверка кнопки", reply_markup=kb)
+                    ok = bool(
+                        result.reply_markup
+                        and result.reply_markup.inline_keyboard[0][
+                            0
+                        ].icon_custom_emoji_id
+                    )
+                else:
+                    result = await message.answer(
+                        icons.rich("star", "⭐") + " Проверка текста", parse_mode="HTML"
+                    )
+                    ok = any(e.type == "custom_emoji" for e in result.entities or [])
+                lines.append(
+                    kind + (" · подтверждено" if ok else " · Telegram убрал иконку")
+                )
+            except TelegramAPIError as exc:
+                lines.append(kind + " · " + exc.message[:120])
+    else:
+        lines.append("ID звезды недоступен.")
+    lines.append(
+        "Проверь Premium у владельца бота в BotFather или дополнительный username с Fragment."
+    )
+    await message.answer("\n".join(lines))
 
 
 @dp.message(Command("whitepack"))
@@ -402,6 +458,11 @@ async def main():
         print(f"База Солика · {path}", flush=True)
         net = Network(path)
         setup_team(net.db)
+        if icons.enabled():
+            try:
+                await asyncio.wait_for(icons.refresh(bot, profile.username), timeout=7)
+            except asyncio.TimeoutError:
+                print("Emoji check timed out", flush=True)
         payout = asyncio.create_task(rewards.worker(bot, net))
         worker = asyncio.create_task(operations.reminders(bot, net))
         launcher = asyncio.create_task(rotation.launch(bot, net))

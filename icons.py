@@ -90,27 +90,60 @@ def premium_button(*, text, callback_data=None, url=None):
         text=text,
         callback_data=callback_data,
         url=url,
-        icon_custom_emoji_id=(
-            {
-                "Другому": "5397658518130043369",
-                "Сменить получателя": "5397658518130043369",
-            }.get(text)
-            or IDS[icon]
-        )
-        if os.getenv("SOLIK_PREMIUM", "1") != "0"
+        icon_custom_emoji_id=IDS[icon]
+        if enabled() and IDS[icon] not in unavailable
         else None,
     )
 
 
-PACK = Path(__file__).with_name("white_ids.json")
-if PACK.exists():
-    IDS.update(json.loads(PACK.read_text()))
+ROOT = Path(__file__).parent
+unavailable = set()
+source = "встроенные ID"
+checked = False
+
+
+def enabled():
+    return os.getenv("SOLIK_PREMIUM", "1") != "0"
 
 
 def rich(name, fallback):
-    if os.getenv("SOLIK_PREMIUM", "1") == "0":
+    if not enabled() or IDS[name] in unavailable:
         return fallback
     return f'<tg-emoji emoji-id="{IDS[name]}">{fallback}</tg-emoji>'
+
+
+def install(pack):
+    global source, checked
+    if len(pack.stickers) != len(IDS) or not all(
+        x.custom_emoji_id and x.needs_repainting for x in pack.stickers
+    ):
+        raise ValueError("Проверьте состав и адаптивность набора.")
+    IDS.update(dict(zip(IDS, [x.custom_emoji_id for x in pack.stickers])))
+    unavailable.clear()
+    source = "белый набор Солика"
+    checked = True
+
+
+async def refresh(bot, username):
+    from aiogram.exceptions import TelegramAPIError
+
+    global checked
+    checked = False
+    try:
+        pack = await bot.get_sticker_set("SolikWhite_by_" + username)
+        install(pack)
+        return
+    except (TelegramAPIError, ValueError):
+        pass
+    try:
+        ids = set(IDS.values())
+        items = await bot.get_custom_emoji_stickers(custom_emoji_ids=sorted(ids))
+        missing = ids - {x.custom_emoji_id for x in items}
+        unavailable.clear()
+        unavailable.update(missing)
+        checked = True
+    except TelegramAPIError:
+        pass
 
 
 async def publish(bot, owner, username):
@@ -124,11 +157,12 @@ async def publish(bot, owner, username):
         if (
             "stickerset_invalid" not in str(exc).lower()
             and "sticker set not found" not in str(exc).lower()
+            and "stickerset not found" not in str(exc).lower()
         ):
             raise
         stickers = [
             InputSticker(
-                sticker=FSInputFile(PACK.parent / "icons" / (k + ".png")),
+                sticker=FSInputFile(ROOT / "icons" / (k + ".png")),
                 format="static",
                 emoji_list=[e],
             )
@@ -145,11 +179,5 @@ async def publish(bot, owner, username):
             needs_repainting=True,
         )
         pack = await bot.get_sticker_set(name)
-    if len(pack.stickers) != len(IDS) or not all(
-        x.custom_emoji_id and x.needs_repainting for x in pack.stickers
-    ):
-        raise ValueError("Проверьте состав и адаптивность набора.")
-    values = dict(zip(IDS, [x.custom_emoji_id for x in pack.stickers]))
-    PACK.write_text(json.dumps(values, indent=2))
-    IDS.update(values)
+    install(pack)
     return "https://t.me/addemoji/" + name
