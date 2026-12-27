@@ -1,3 +1,4 @@
+import payroll
 import scouts
 import contests
 import checkout
@@ -273,18 +274,26 @@ async def navigate(call: CallbackQuery, net, username, bot, manager):
         checkout.sandbox() and (page == "balance" or page.startswith("sim:"))
     ):
         checkout.clear(net.db, uid)
-    if page.startswith(("leadok:", "leadno:")):
+    if page.startswith(("leadok:", "leadno:", "credit:", "paid:")):
         try:
-            scouts.review(
-                net.db,
-                manager,
-                uid,
-                int(page.split(":")[1]),
-                page.startswith("leadok:"),
-            )
-        except (ValueError, OverflowError):
-            return await call.answer("Нет доступа или заявка закрыта", show_alert=True)
-        page = "leads"
+            if uid != manager:
+                raise ValueError("Нет доступа")
+            action, *values = page.split(":")
+            if action == "paid":
+                target, last, amount = map(int, values)
+                payroll.settle(net.db, manager, uid, target, last, amount)
+                page = f"earnings:{target}"
+            elif action == "credit":
+                ref, amount = map(int, values)
+                scouts.review(net.db, manager, uid, ref, True, amount)
+                page = "leads"
+            elif action == "leadok":
+                page = f"confirmlead:{int(values[0])}"
+            else:
+                scouts.review(net.db, manager, uid, int(values[0]), False)
+                page = "leads"
+        except (ValueError, OverflowError, IndexError) as exc:
+            return await call.answer(str(exc)[:160], show_alert=True)
     if page.startswith("connect:"):
         try:
             await connections.select_slot(net.db, uid, manager, page.partition(":")[2])

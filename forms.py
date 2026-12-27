@@ -1,5 +1,6 @@
 from aiogram.filters import Command
 import partners
+import payroll
 from aiogram.exceptions import TelegramAPIError
 from aiogram import Router, F
 from aiogram.types import ForceReply, InlineKeyboardMarkup
@@ -18,6 +19,8 @@ def submit(net, uid, owner, page, text):
     db = net.db
     if page not in HELP or not allowed(db, uid, owner, page):
         raise ValueError("Доступ закрыт")
+    if page == "rates":
+        return "Ставки сохранены.\n" + payroll.configure(db, owner, uid, text)
     if page == "newstaff":
         if not text.isdecimal() or len(text) > 16 or int(text) in (0, owner):
             raise ValueError("Проверьте ID")

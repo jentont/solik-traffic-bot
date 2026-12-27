@@ -1,4 +1,5 @@
 import contests
+import payroll
 from operations import readiness
 import rewards
 import connections
@@ -8,44 +9,52 @@ from html import escape
 from operations import staff, stamp, schedule
 from icons import rich, premium_button
 
-PAGES = connections.PAGES | {
-    "panel",
-    "contesthelp",
-    "leads",
-    "recruit",
-    "partners",
-    "newpartner",
-    "unpartner",
-    "rotation",
-    "budget",
-    "queue",
-    "staff",
-    "week",
-    "reach",
-    "groups",
-    "campaigns",
-    "rounds",
-    "newstaff",
-    "newslot",
-    "newcampaign",
-    "newround",
-    "archive",
-}
-OWNER = connections.PAGES | {
-    "leads",
-    "recruit",
-    "partners",
-    "newpartner",
-    "unpartner",
-    "rotation",
-    "budget",
-    "queue",
-    "staff",
-    "newstaff",
-    "archive",
-    "close",
-    "remove",
-}
+PAGES = (
+    connections.PAGES
+    | payroll.PAGES
+    | {
+        "panel",
+        "contesthelp",
+        "leads",
+        "recruit",
+        "partners",
+        "newpartner",
+        "unpartner",
+        "rotation",
+        "budget",
+        "queue",
+        "staff",
+        "week",
+        "reach",
+        "groups",
+        "campaigns",
+        "rounds",
+        "newstaff",
+        "newslot",
+        "newcampaign",
+        "newround",
+        "archive",
+    }
+)
+OWNER = (
+    connections.PAGES
+    | payroll.PAGES
+    | {
+        "leads",
+        "recruit",
+        "partners",
+        "newpartner",
+        "unpartner",
+        "rotation",
+        "budget",
+        "queue",
+        "staff",
+        "newstaff",
+        "archive",
+        "close",
+        "remove",
+    }
+)
 ACTIONS = {
     "close": (
         "Закрыть заявку",
@@ -61,6 +70,11 @@ ACTIONS = {
     ),
 }
 HELP = {
+    "rates": (
+        "Ставки за чаты",
+        "/rates 100 5 150 10 200",
+        "Начальная ставка, второй порог и ставка, третий порог и ставка",
+    ),
     "newpartner": (
         "Добавить партнёра",
         "/partner @username или ID [ID_чата]",
@@ -111,6 +125,13 @@ def screen(page, db, uid, owner, key):
     section, _, param = page.partition(":")
     if not allowed(db, uid, owner, section):
         return "Нет доступа", []
+    if section in payroll.PAGES:
+        text, rows = payroll.screen(db, section, param, key)
+        if section == "rates":
+            rows.insert(
+                0, [premium_button(text="Изменить ставки", callback_data="form:rates")]
+            )
+        return text, rows
     offset = int(param or "0")
     rows = []
 
@@ -244,7 +265,10 @@ def screen(page, db, uid, owner, key):
             title("Поиск партнёров")
             + "\n/hire ID или @username — дать доступ\n/fire ID или @username — снять доступ\n\nСотрудники предлагают чаты через /lead. У них нет прав помощника."
         )
-        rows = [[key("Предложенные чаты", "leads")]]
+        rows = [
+            [key("Предложенные чаты", "leads")],
+            [key("Заработок и выплаты", "payroll")],
+        ]
         data, more = items(
             "SELECT s.uid,d.handle,s.status FROM scouts s LEFT JOIN directory d ON d.uid=s.uid WHERE s.status!='закрыт' ORDER BY s.status='на рассмотрении' DESC,s.uid"
         )
@@ -253,7 +277,7 @@ def screen(page, db, uid, owner, key):
     elif section == "leads":
         text = (
             title("Чаты на проверке")
-            + "\nОдобрение учитывается в статистике сотрудника. Для подключения согласуй условия и используй /partner."
+            + "\nСначала подключи чат через /partner. После подтверждения сотрудник получит начисление."
         )
         data, more = items(
             "SELECT id,uid,handle,contact FROM leads WHERE status='ожидает' ORDER BY id"
@@ -262,7 +286,7 @@ def screen(page, db, uid, owner, key):
             text += f"\n\n№{i} · @{h} · контакт @{contact}\nСотрудник {u}"
             rows.append(
                 [
-                    key(f"Принять №{i}", f"leadok:{i}"),
+                    key(f"Принять №{i}", f"confirmlead:{i}"),
                     key(f"Отклонить №{i}", f"leadno:{i}"),
                 ]
             )

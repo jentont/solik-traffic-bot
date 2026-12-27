@@ -1,4 +1,6 @@
 import partners
+import payroll
+import scouts
 from icons import IDS
 import json
 import os
@@ -45,6 +47,18 @@ def build():
             if n < 11:
                 net.member(-1, 100 + n, False, int(time.time()))
     db.executemany("INSERT INTO alerts VALUES(?,0)", [(u,) for u in range(100, 224)])
+    payroll.configure(db,1,1,"100 5 150 10 200")
+    for worker, qty in [(21,6),(22,3)]:
+        partners.remember(db,worker,f"scout{worker}")
+        scouts.assign(db,1,1,str(worker),True)
+        for j in range(qty):
+            name=f"club_{worker}_{j}"
+            ref=scouts.submit(db,worker,f"@{name} @demo_admin")
+            net.connect(-1000-ref,name)
+            scouts.review(db,1,1,ref,True)
+            net.pause(-1000-ref)
+    _, due, last = payroll.totals(db,22)
+    payroll.settle(db,1,1,22,last,due)
     IDS.update({key: str(i) for i, key in enumerate(IDS, 1)})
     reverse = {v: k for k, v in IDS.items()}
     pages = {}
@@ -75,6 +89,7 @@ def build():
                 "unpartner:6",
                 "orders",
                 *hq.PAGES,
+                "earnings:21","earnings:22","receipts:21","receipts:22","settle:21",
                 "cancel:1",
                 "cancel:2",
                 "remove:2",

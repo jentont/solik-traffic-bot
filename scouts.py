@@ -5,11 +5,13 @@ from aiogram import Router, F
 from aiogram.filters import Command
 from aiogram.exceptions import TelegramAPIError
 import partners
+import payroll
 
 router = Router()
 
 
 def setup(db):
+    payroll.setup(db)
     db.executescript("""
     CREATE TABLE IF NOT EXISTS scouts(uid INTEGER PRIMARY KEY,status TEXT);
     CREATE TABLE IF NOT EXISTS leads(id INTEGER PRIMARY KEY,uid INTEGER,handle TEXT UNIQUE COLLATE NOCASE,contact TEXT,status TEXT DEFAULT 'ожидает',created INTEGER DEFAULT(unixepoch()));
@@ -64,7 +66,7 @@ def submit(db, uid, args):
         return row.lastrowid
 
 
-def review(db, owner, actor, ref, accept):
+def review(db, owner, actor, ref, accept, expected=None):
     if owner != actor:
         raise ValueError("Нет доступа")
     state = "одобрено" if accept else "отклонено"
@@ -75,6 +77,8 @@ def review(db, owner, actor, ref, accept):
         ).fetchone()
         if not row:
             raise ValueError("Заявка уже рассмотрена.")
+        if accept:
+            payroll.credit(db, row[0], ref, expected)
     return f"Чат @{row[1]} · {state}. Сотрудник {row[0]}"
 
 
@@ -83,6 +87,11 @@ def desk(db, uid, key):
         row = db.execute("SELECT status FROM scouts WHERE uid=?", (uid,)).fetchone()
         return (
             "Ищем партнёрские чаты\n\nНаходи живые сообщества про Telegram, подарки и NFT. Уточни у администратора, интересны ли ему игры с призами. Условия работы согласуй с владельцем до начала. Массовые рассылки запрещены.\n\n"
+            + (
+                payroll.balance(db, uid) + "\n"
+                if row and row[0] == "закрыт"
+                else payroll.terms(db) + "\n"
+            )
             + ("Статус · " + row[0] if row else "Подай заявку командой /scout"),
             [[key("Поддержка", "helpdesk")]],
         )
@@ -91,15 +100,18 @@ def desk(db, uid, key):
         (uid,),
     ).fetchone()
     text = f"Поиск партнёров · {ok} одобрено из {total}\n\nПредложить публичный чат после согласия администратора\n/lead @чат @администратор\n"
-    for i, name, status in db.execute(
-        "SELECT id,handle,status FROM leads WHERE uid=? ORDER BY id DESC LIMIT 10",
+    text += "\n" + payroll.balance(db, uid) + "\n\n" + payroll.terms(db) + "\n"
+    for i, name, status, amount in db.execute(
+        "SELECT l.id,l.handle,l.status,c.amount FROM leads l LEFT JOIN scout_credits c ON c.lead=l.id WHERE l.uid=? ORDER BY l.id DESC LIMIT 7",
         (uid,),
     ):
-        text += f"\n№{i} · @{name} · {status}"
+        text += f"\n№{i} · @{name} · {status}" + (f" · {amount} ₽" if amount else "")
     return text, [[key("Обновить список", "scout")]]
 
 
-@router.message(F.chat.type == "private", Command("scout", "hire", "fire", "lead"))
+@router.message(
+    F.chat.type == "private", Command("rates", "scout", "hire", "fire", "lead")
+)
 async def manage(message, net, command, manager, bot):
     db = net.db
     uid = message.from_user.id
@@ -107,6 +119,9 @@ async def manage(message, net, command, manager, bot):
     args = (command.args or "").strip()
     partners.remember(db, uid, message.from_user.username)
     try:
+        if cmd == "rates":
+            terms = payroll.configure(db, manager, uid, args)
+            return await message.answer("Ставки сохранены.\n" + terms)
         if cmd in ("hire", "fire"):
             target = assign(db, manager, uid, args, cmd == "hire")
             return await message.answer(
