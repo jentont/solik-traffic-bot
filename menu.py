@@ -7,7 +7,7 @@ from cards import show_card
 
 
 def banner(page):
-    if page in ("stars", "balance") or page.startswith("st:"):
+    if page in ("stars", "balance", "topup", "topup_help") or page.startswith("st:"):
         return "stars"
     if page in ("gifts", "pick_bear", "pick_heart", "buy_bear", "buy_heart"):
         return "gifts"
@@ -17,7 +17,7 @@ def banner(page):
         return "services"
     if page in ("prizes", "orders", "services"):
         return page
-    if page == "events" or page.startswith("event_"):
+    if page in ("events", "rules") or page.startswith("event_"):
         return "events"
     if page.split(":")[0] in ("cabinet", "myslots", "mytraffic"):
         return "partner"
@@ -39,7 +39,7 @@ ITEMS = {
     "heart": "Сердце",
     "week": "Партнёрство на неделю",
 }
-from aiogram.exceptions import TelegramAPIError
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 import os
 import re
 import time
@@ -66,6 +66,9 @@ def menu(page, net, uid, username, owner=0, name="друг"):
     db = net.db
     enabled = bool(db.execute("SELECT 1 FROM alerts WHERE uid=?", (uid,)).fetchone())
     if page == "home":
+        greeting = escape(name.rstrip())
+        if not greeting.endswith(("!", "?", ".", "…")):
+            greeting += "!"
         slots = schedule(db)
         upcoming = (
             (stamp(slots[0]["start"]) + " МСК · " + escape(slots[0]["title"]))
@@ -74,8 +77,8 @@ def menu(page, net, uid, username, owner=0, name="друг"):
         )
         status = "Напоминания включены" if enabled else "Напоминания выключены"
         text = (
-            f"{rich('star', '⭐')} <b>Привет, {escape(name)}!</b>\n"
-            "Я Солик. Помогу выбрать звёзды и подарки или найти игру в чате.\n\n"
+            f"{rich('star', '⭐')} <b>Привет, {greeting}</b>\n"
+            "Я Солик. Здесь можно заказать звёзды себе или другу, выбрать подарок и найти ближайшую игру.\n\n"
             f"<blockquote>{rich('calendar', '📅')} <b>Ближайшая раздача</b>\n{upcoming}</blockquote>\n"
             f"{rich('bell' if enabled else 'bell_off', '🔔' if enabled else '🔕')} <i>{status}</i>"
         )
@@ -110,6 +113,28 @@ def menu(page, net, uid, username, owner=0, name="друг"):
         if checkout.sandbox():
             text += "\n\nДемо · реальные платежи и выдача отключены."
             rows.insert(0, [key("Тестовый баланс", "balance")])
+        else:
+            text = "Звёзды Telegram\n\nСебе — открой пополнение личного баланса в Telegram. Пакеты и цену покажет Telegram.\n\nДругому — оставь заявку по @username. Менеджер согласует цену до оплаты."
+            rows[0][0] = key("Себе", "topup")
+            rows.insert(1, [key("Заявка на свой аккаунт", "st:me")])
+    elif page in ("topup", "topup_help") and not checkout.sandbox():
+        text = (
+            "Пополнить свой баланс\n\nВыбери, сколько звёзд должно быть на балансе. Telegram учтёт остаток и предложит пакеты. Проверь количество и цену перед оплатой.\n\n"
+            "Если окно не открылось, перейди в Настройки → Мои звёзды → Пополнить баланс.\n\nПокупку обрабатывает Telegram. В заявках Солика она не появится."
+        )
+        if page == "topup":
+            rows = [
+                [
+                    premium_button(
+                        text=str(n), url=f"tg://stars_topup?balance={n}"
+                    )
+                    for n in checkout.choices[i : i + 3]
+                ]
+                for i in (0, 3)
+            ]
+        else:
+            text = "Пополнение через настройки Telegram\n\nОткрой свой профиль → Настройки → Мои звёзды → Пополнить баланс. Выбери пакет и проверь сумму перед оплатой.\n\nЕсли нужного пакета нет, можно оставить заявку менеджеру."
+        rows.extend([[key("Заявка на свой аккаунт", "st:me")], [key("К выбору получателя", "stars")]])
     elif page == "balance" and checkout.sandbox():
         text, rows = checkout.wallet(db, uid, key)
     elif page == "gifts":
@@ -141,11 +166,29 @@ def menu(page, net, uid, username, owner=0, name="друг"):
             [key("Заявка на неделю", "pick_week")],
             [key("Расписание", "events")],
         ]
+    elif page == "rules":
+        text = "Угадай слово · 3 минуты\n\nСолик покажет две буквы и подсказку. Например, Б ▪ Р ▪ — здесь выдают справки. Ответ — бюро.\n\nОтветь на сообщение игры одним словом. Побеждает первый правильный ответ, который обработает бот. Правки не учитываются.\n\nПриз указан в начале раунда — подарок Telegram или промокод на эмодзи. Результат смотри в «Мои призы»."
+        rows = [[key("К раздачам", "events"), key("Мои призы", "prizes")]]
     elif page == "events":
-        text = "Раздачи на 7 дней · МСК"
-        rows = [
+        text = "Угадай слово · 3 минуты\nПервый правильный ответ выигрывает подарок Telegram или промокод на эмодзи."
+        rows = []
+        for gid, name, prompt, price in db.execute(
+            """
+            SELECT g.id,c.name,g.prompt,r.price FROM games g JOIN chats c ON c.id=g.chat
+            LEFT JOIN rewards r ON r.game=g.id WHERE c.active AND c.name IS NOT NULL
+            AND g.prompt>0 AND g.winner IS NULL AND g.deadline>? ORDER BY g.deadline LIMIT 6
+        """,
+            (time.time(),),
+        ):
+            prize = f"подарок за {price} ⭐" if price else "промокод"
+            rows.append([link(f"Идёт №{gid} · {prize}", f"{name}/{prompt}")])
+        text += "\n\nОткрытые раунды ↓" if rows else "\n\nСейчас нет открытых раундов."
+        slots = schedule(db)
+        if slots:
+            text += "\nБлижайшие раздачи на 7 дней · МСК"
+        rows += [
             [link(f"№{i} · {stamp(at)} · {title}", name)]
-            for i, c, at, title, name in schedule(db)
+            for i, c, at, title, name in slots
         ]
         rows += [
             [key(f"№{i} · {body[:40]}", f"event_{i}")]
@@ -155,7 +198,8 @@ def menu(page, net, uid, username, owner=0, name="друг"):
             )
         ]
         if not rows:
-            text += "\n\nПока нет открытых событий."
+            text += "\nРасписание появится здесь."
+        rows.append([key("Как играть?", "rules"), key("Обновить", "events")])
         rows.append(
             [
                 key(
@@ -350,7 +394,15 @@ async def navigate(call: CallbackQuery, net, username, bot, manager):
         )
     else:
         await call.answer()
-    return await show_card(call.message, banner(page), text, keyboard, mode, edit=True)
+    try:
+        return await show_card(
+            call.message, banner(page), text, keyboard, mode, edit=True
+        )
+    except TelegramBadRequest:
+        if page != "topup":
+            raise
+        text, keyboard = menu("topup_help", net, uid, username, manager)
+        return await show_card(call.message, "stars", text, keyboard, edit=True)
 
 
 @router.message(F.chat.type.in_({"group", "supergroup"}), F.reply_to_message, F.text)

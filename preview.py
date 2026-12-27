@@ -20,7 +20,7 @@ def build():
     net.db.execute("INSERT INTO staff VALUES (2)")
     net.connect(-2, "silver_chat")
     net.connect(-3, "solik_club")
-    add_slot(net.db, -2, int(time.time() + 87000), "Зимняя викторина")
+    add_slot(net.db, -2, int(time.time() + 87000), "Угадай слово · Зима")
     db = net.db
     for i in range(1, 4):
         partners.grant(db, 1, 1, i + 3, -i)
@@ -48,6 +48,8 @@ def build():
     IDS.update({key: str(i) for i, key in enumerate(IDS, 1)})
     reverse = {v: k for k, v in IDS.items()}
     pages = {}
+    db.execute("INSERT INTO games(chat,word,hint,prompt,deadline) VALUES(-1,'бюро','Пример',42,unixepoch()+180)")
+
     for uid in (1, 2, 3, 4):
         for enabled in (0, 1):
             if enabled:
@@ -55,9 +57,11 @@ def build():
             for page in (
                 "home",
                 "stars",
+                "topup",
                 "gifts",
                 "prizes",
                 "events",
+                "rules",
                 "services",
                 "balance",
                 "helpdesk",
@@ -82,6 +86,7 @@ def build():
                 "staff",
                 "queue",
             ):
+                os.environ["SOLIK_DEMO"]="0" if page=="topup" else "1"
                 text, kb = menu(page, net, uid, "solik_demo", 1, "Ваня")
                 pages[f"{uid}{enabled}{page}"] = [
                     text,

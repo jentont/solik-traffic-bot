@@ -57,6 +57,15 @@ async def show_card(message, art, text, keyboard, mode=None, *, edit=False):
         except TelegramBadRequest as exc:
             if "message is not modified" in exc.message.lower():
                 return
+            if (
+                any(
+                    b.url and b.url.startswith("tg://stars_topup")
+                    for row in keyboard.inline_keyboard
+                    for b in row
+                )
+                and "emoji" not in exc.message.lower()
+            ):
+                raise
             cache.pop(path, None)
             reason = exc.message.lower()
             category = next(

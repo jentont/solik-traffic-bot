@@ -31,6 +31,8 @@ TABS = dict(
     close="clipboard",
     do="calendar_check",
     stars="star",
+    rules="trophy",
+    topup="star",
     gifts="gift",
     events="calendar",
     prizes="trophy",
@@ -76,7 +78,9 @@ LABELS = {
 def premium_button(*, text, callback_data=None, url=None):
     tab = (callback_data or "").removeprefix("menu:")
     icon = LABELS.get(text) or TABS.get(tab.split(":")[0])
-    if tab.startswith("st:") and text.isdecimal():
+    if (url or "").startswith("tg://stars_topup?") or (
+        tab.startswith("st:") and text.isdecimal()
+    ):
         icon = "star"
     if not icon:
         icon = (
