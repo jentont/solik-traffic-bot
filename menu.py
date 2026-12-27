@@ -1,4 +1,5 @@
 import payroll
+import finance
 import scouts
 import contests
 import checkout
@@ -274,6 +275,12 @@ async def navigate(call: CallbackQuery, net, username, bot, manager):
         checkout.sandbox() and (page == "balance" or page.startswith("sim:"))
     ):
         checkout.clear(net.db, uid)
+    if page.startswith("voidentry:"):
+        try:
+            finance.void(net.db, uid, manager, int(page.partition(":")[2]))
+        except (ValueError, OverflowError) as exc:
+            return await call.answer(str(exc)[:160], show_alert=True)
+        page = "finance"
     if page.startswith(("leadok:", "leadno:", "credit:", "paid:")):
         try:
             if uid != manager:

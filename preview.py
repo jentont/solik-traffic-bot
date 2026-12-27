@@ -1,4 +1,5 @@
 import partners
+import finance
 import payroll
 import scouts
 from icons import IDS
@@ -59,6 +60,10 @@ def build():
             net.pause(-1000-ref)
     _, due, last = payroll.totals(db,22)
     payroll.settle(db,1,1,22,last,due)
+    os.environ.pop("SOLIK_SHOP_DB",None)
+    finance.record(db,1,1,"finincome","1500 реклама -1,-2 пост")
+    finance.record(db,1,1,"finexpense","500 хостинг 0 сервер")
+    finance.record(db,1,1,"finexpense","250 комиссия -2 размещение")
     IDS.update({key: str(i) for i, key in enumerate(IDS, 1)})
     reverse = {v: k for k, v in IDS.items()}
     pages = {}
@@ -89,6 +94,9 @@ def build():
                 "unpartner:6",
                 "orders",
                 *hq.PAGES,
+                "finance:month","finance:prev","finance:all",
+                *(f"{section}:{period}{suffix}" for period in ("month","all","prev") for section,suffix in [("finchats",":0"),("finchats",":6"),("finshop",""),("finlog",":0"),("finvoid",":1"),("finvoid",":2"),("finvoid",":3")]),
+                *(f"finchat:{period}:{offset}:{cid}" for period in ("month","all","prev") for offset in (0,6) for cid, in db.execute("SELECT id FROM chats UNION SELECT 0")),
                 "earnings:21","earnings:22","receipts:21","receipts:22","settle:21",
                 "cancel:1",
                 "cancel:2",

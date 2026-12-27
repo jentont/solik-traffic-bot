@@ -1,6 +1,7 @@
 from aiogram.filters import Command
 import partners
 import payroll
+import finance
 from aiogram.exceptions import TelegramAPIError
 from aiogram import Router, F
 from aiogram.types import ForceReply, InlineKeyboardMarkup
@@ -67,9 +68,13 @@ async def ask(call, net, manager):
         return await call.answer("Нет доступа")
     await call.answer()
     prompt = await call.message.answer(
-        HELP[page][0]
-        + "\nОтветьте на это сообщение в формате\n"
-        + HELP[page][1].split(" ", 1)[1],
+        (
+            HELP[page][0] + "\n" + finance.FORMS[page][1]
+            if page in finance.FORMS
+            else HELP[page][0]
+            + "\nОтветьте на это сообщение в формате\n"
+            + HELP[page][1].split(" ", 1)[1]
+        ),
         reply_markup=ForceReply(selective=True),
     )
     pending[uid] = (prompt.message_id, page)
@@ -126,14 +131,23 @@ async def process(message, net, manager, bot, page, raw):
                     ]
                 ),
             )
-        result = submit(net, uid, manager, page, message.text.strip())
+        if page in finance.FORMS:
+            result = finance.record(
+                net.db, uid, manager, page, raw.strip(), f"{uid}:{message.message_id}"
+            )
+        else:
+            result = submit(net, uid, manager, page, message.text.strip())
     except (ValueError, OverflowError) as exc:
         result = str(exc)
     await message.answer(
         result,
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[
-                [premium_button(text="В штаб", callback_data="menu:panel")]
+                [
+                    premium_button(text="Финансы", callback_data="menu:finance")
+                    if page in finance.FORMS
+                    else premium_button(text="В штаб", callback_data="menu:panel")
+                ]
             ]
         ),
     )

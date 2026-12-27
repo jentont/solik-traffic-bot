@@ -40,6 +40,10 @@ def open_db(path):
     CREATE TABLE IF NOT EXISTS buyers(uid TEXT PRIMARY KEY, balance INTEGER NOT NULL DEFAULT 0 CHECK(balance>=0));
     CREATE TABLE IF NOT EXISTS deposits(id TEXT PRIMARY KEY, uid TEXT,kind TEXT, amount INTEGER,created INTEGER,invoice TEXT UNIQUE,url TEXT,proof TEXT UNIQUE);
     CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,uid TEXT,recipient TEXT,name TEXT,qty INTEGER,cost INTEGER,charge INTEGER,expires INTEGER,state TEXT,tx TEXT UNIQUE);
+    CREATE TABLE IF NOT EXISTS order_dates(ref TEXT PRIMARY KEY,submitted INTEGER);
+    CREATE TRIGGER IF NOT EXISTS track_submit AFTER UPDATE OF state ON orders WHEN NEW.state='submitted' BEGIN
+        INSERT OR IGNORE INTO order_dates VALUES(NEW.id,unixepoch());
+    END;
     CREATE INDEX IF NOT EXISTS orders_uid ON orders(uid);
     CREATE INDEX IF NOT EXISTS deposits_uid ON deposits(uid);
     UPDATE orders SET state='review' WHERE state='sending';

@@ -1,4 +1,5 @@
 import scouts
+import finance
 import partners
 import games, operations
 import secrets
@@ -14,6 +15,7 @@ class Network:
         operations.setup(self.db)
         partners.setup(self.db)
         scouts.setup(self.db)
+        finance.setup(self.db)
         self.db.executescript("""
         CREATE TABLE IF NOT EXISTS chats(id INTEGER PRIMARY KEY, name TEXT, active INTEGER);
         CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, target INTEGER, body TEXT, until INTEGER);

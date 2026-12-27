@@ -1,5 +1,6 @@
 import contests
 import payroll
+import finance
 from operations import readiness
 import rewards
 import connections
@@ -12,6 +13,7 @@ from icons import rich, premium_button
 PAGES = (
     connections.PAGES
     | payroll.PAGES
+    | finance.PAGES
     | {
         "panel",
         "contesthelp",
@@ -36,9 +38,10 @@ PAGES = (
         "archive",
     }
 )
-OWNER = (
+OWNER = set(finance.FORMS) | (
     connections.PAGES
     | payroll.PAGES
+    | finance.PAGES
     | {
         "leads",
         "recruit",
@@ -70,6 +73,10 @@ ACTIONS = {
     ),
 }
 HELP = {
+    **{
+        k: (title, "/entry " + example, "")
+        for k, (title, example) in finance.FORMS.items()
+    },
     "rates": (
         "Ставки за чаты",
         "/rates 100 5 150 10 200",
@@ -125,6 +132,8 @@ def screen(page, db, uid, owner, key):
     section, _, param = page.partition(":")
     if not allowed(db, uid, owner, section):
         return "Нет доступа", []
+    if section in finance.PAGES:
+        return finance.screen(db, section, param, key)
     if section in payroll.PAGES:
         text, rows = payroll.screen(db, section, param, key)
         if section == "rates":
@@ -210,6 +219,7 @@ def screen(page, db, uid, owner, key):
         if uid == owner:
             pending = count("SELECT count(*) FROM requests WHERE state='ожидает'")
             text += f"Ждут ответа  <b>{pending}</b>   ·   Помощников  <b>{count('SELECT count(*) FROM staff')}</b>\n"
+            rows.append([key("Финансы", "finance")])
             rows.append([key("Заявки", "queue"), key("Команда", "staff")])
             rows.append(
                 [key("Призовой фонд", "budget"), key("Подключения", "connections")]
