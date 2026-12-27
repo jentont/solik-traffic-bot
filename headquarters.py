@@ -1,3 +1,4 @@
+import contests
 from operations import readiness
 import rewards
 import connections
@@ -9,6 +10,9 @@ from icons import rich, premium_button
 
 PAGES = connections.PAGES | {
     "panel",
+    "contesthelp",
+    "leads",
+    "recruit",
     "partners",
     "newpartner",
     "unpartner",
@@ -28,6 +32,8 @@ PAGES = connections.PAGES | {
     "archive",
 }
 OWNER = connections.PAGES | {
+    "leads",
+    "recruit",
     "partners",
     "newpartner",
     "unpartner",
@@ -117,7 +123,10 @@ def screen(page, db, uid, owner, key):
 
     more = False
     title = lambda t: f"<b>{escape(t)}</b>"
-    if section in connections.PAGES:
+    if section == "contesthelp":
+        text = escape(contests.GUIDE)
+        rows = [[key("К играм", "rounds")]]
+    elif section in connections.PAGES:
         text, rows = connections.screen(section, db, key)
     elif section == "partners":
         text = title("Партнёры") + " · " + str(count("SELECT count(*) FROM partners"))
@@ -230,14 +239,45 @@ def screen(page, db, uid, owner, key):
                 )
             ]
         )
+    elif section == "recruit":
+        text = (
+            title("Поиск партнёров")
+            + "\n/hire ID или @username — дать доступ\n/fire ID или @username — снять доступ\n\nСотрудники предлагают чаты через /lead. У них нет прав помощника."
+        )
+        rows = [[key("Предложенные чаты", "leads")]]
+        data, more = items(
+            "SELECT s.uid,d.handle,s.status FROM scouts s LEFT JOIN directory d ON d.uid=s.uid WHERE s.status!='закрыт' ORDER BY s.status='на рассмотрении' DESC,s.uid"
+        )
+        for i, name, state in data:
+            text += f"\n\n{escape('@' + name if name else str(i))} · {state}\n<code>{'/hire' if state == 'на рассмотрении' else '/fire'} {i}</code>"
+    elif section == "leads":
+        text = (
+            title("Чаты на проверке")
+            + "\nОдобрение учитывается в статистике сотрудника. Для подключения согласуй условия и используй /partner."
+        )
+        data, more = items(
+            "SELECT id,uid,handle,contact FROM leads WHERE status='ожидает' ORDER BY id"
+        )
+        for i, u, h, contact in data:
+            text += f"\n\n№{i} · @{h} · контакт @{contact}\nСотрудник {u}"
+            rows.append(
+                [
+                    key(f"Принять №{i}", f"leadok:{i}"),
+                    key(f"Отклонить №{i}", f"leadno:{i}"),
+                ]
+            )
+        if not data:
+            text += "\nНет новых чатов."
+        rows.append([key("Сотрудники", "recruit")])
     elif section == "staff":
         text = (
             title("Команда") + "\n\nПомощники управляют играми, расписанием и анонсами."
         )
         data, more = items("SELECT uid FROM staff ORDER BY uid")
-        rows = [[key("Добавить помощника", "newstaff")]] + [
-            [key(f"Снять права · {i}", f"remove:{i}")] for (i,) in data
-        ]
+        rows = [
+            [key("Поиск партнёров", "recruit")],
+            [key("Добавить помощника", "newstaff")],
+        ] + [[key(f"Снять права · {i}", f"remove:{i}")] for (i,) in data]
     elif section == "week":
         text = title("Расписание · МСК")
         data, more = items(
@@ -280,12 +320,15 @@ def screen(page, db, uid, owner, key):
             text += f"\n\n№{i} · {escape(t[:50])}\nЗапусков · {n}   /report {i}"
             rows.append([key(f"Остановить №{i}", f"stop:{i}")])
     else:
-        text = title("Угадай слово") + "\n\nНовые раунды и результаты"
-        rows = [[key("Подготовить раунд", "newround")]]
+        text = title("Конкурсы") + "\n\nНовые раунды и результаты"
+        rows = [
+            [key("Создать конкурс", "contesthelp")],
+            [key("Подготовить раунд", "newround")],
+        ]
         data, more = items(
-            "SELECT g.id,g.chat,g.deadline,g.winner,count(p.player) FROM games g LEFT JOIN players p ON g.id=p.game GROUP BY g.id ORDER BY g.id DESC"
+            "SELECT g.id,g.chat,g.deadline,g.winner,count(p.player),g.kind FROM games g LEFT JOIN players p ON g.id=p.game GROUP BY g.id ORDER BY g.id DESC"
         )
-        for i, chat, end, winner, n in data:
+        for i, chat, end, winner, n, kind in data:
             state = (
                 "Есть победитель"
                 if winner
@@ -295,7 +338,7 @@ def screen(page, db, uid, owner, key):
                 if end > time.time()
                 else "Завершён"
             )
-            text += f"\n\n№{i} · {state} · Игроков {n}\n<code>{chat}</code>"
+            text += f"\n\n{contests.NAMES[kind]} №{i} · {state} · Игроков {n}\n<code>{chat}</code>"
     nav = []
     if section not in ACTIONS and section != "unpartner" and offset:
         nav.append(key("Предыдущие", f"{section}:{max(0, offset - 6)}"))

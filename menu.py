@@ -1,3 +1,5 @@
+import scouts
+import contests
 import checkout
 import connections
 import rewards
@@ -96,6 +98,8 @@ def menu(page, net, uid, username, owner=0, name="друг"):
         if partners.active(db, uid):
             rows[-1] = [key("Услуги", "services")]
             rows.append([key("Блок партнёра", "cabinet")])
+        if scouts.active(db, uid):
+            rows.append([key("Поиск партнёров", "scout")])
         if staff(db, uid, owner):
             rows.append(
                 [key("Панель владельца" if uid == owner else "Команда", "panel")]
@@ -125,16 +129,19 @@ def menu(page, net, uid, username, owner=0, name="друг"):
         if page == "topup":
             rows = [
                 [
-                    premium_button(
-                        text=str(n), url=f"tg://stars_topup?balance={n}"
-                    )
+                    premium_button(text=str(n), url=f"tg://stars_topup?balance={n}")
                     for n in checkout.choices[i : i + 3]
                 ]
                 for i in (0, 3)
             ]
         else:
             text = "Пополнение через настройки Telegram\n\nОткрой свой профиль → Настройки → Мои звёзды → Пополнить баланс. Выбери пакет и проверь сумму перед оплатой.\n\nЕсли нужного пакета нет, можно оставить заявку менеджеру."
-        rows.extend([[key("Заявка на свой аккаунт", "st:me")], [key("К выбору получателя", "stars")]])
+        rows.extend(
+            [
+                [key("Заявка на свой аккаунт", "st:me")],
+                [key("К выбору получателя", "stars")],
+            ]
+        )
     elif page == "balance" and checkout.sandbox():
         text, rows = checkout.wallet(db, uid, key)
     elif page == "gifts":
@@ -152,6 +159,8 @@ def menu(page, net, uid, username, owner=0, name="друг"):
                 (uid,),
             )
         )
+    elif page == "scout":
+        text, rows = scouts.desk(db, uid, key)
     elif page == "partner":
         text = (
             "<b>Пригласи Солика в свой чат</b>\n\n"
@@ -164,24 +173,33 @@ def menu(page, net, uid, username, owner=0, name="друг"):
         rows = [
             [link("Добавить в группу", username + "?startgroup=true")],
             [key("Заявка на неделю", "pick_week")],
+            [key("Поиск партнёров", "scout")],
             [key("Расписание", "events")],
         ]
     elif page == "rules":
-        text = "Угадай слово · 3 минуты\n\nСолик покажет две буквы и подсказку. Например, Б ▪ Р ▪ — здесь выдают справки. Ответ — бюро.\n\nОтветь на сообщение игры одним словом. Побеждает первый правильный ответ, который обработает бот. Правки не учитываются.\n\nПриз указан в начале раунда — подарок Telegram или промокод на эмодзи. Результат смотри в «Мои призы»."
+        text = (
+            "Конкурсы Солика\n\n"
+            + "\n\n".join(
+                f"{name} · {contests.RULES[k]}" for k, name in contests.NAMES.items()
+            )
+            + "\n\nРаунд длится 3 минуты, кроме итогов недели. Первый верный ответ выигрывает. Правки не учитываются."
+        )
         rows = [[key("К раздачам", "events"), key("Мои призы", "prizes")]]
     elif page == "events":
-        text = "Угадай слово · 3 минуты\nПервый правильный ответ выигрывает подарок Telegram или промокод на эмодзи."
+        text = "Конкурсы Солика\n\nУгадай слово, Кубики, Реакция, Ребус, Угадай число, Поймай Солика и Топ активности.\n\nПриз раунда — подарок Telegram или промокод на эмодзи."
         rows = []
-        for gid, name, prompt, price in db.execute(
+        for gid, name, prompt, price, kind in db.execute(
             """
-            SELECT g.id,c.name,g.prompt,r.price FROM games g JOIN chats c ON c.id=g.chat
+            SELECT g.id,c.name,g.prompt,r.price,g.kind FROM games g JOIN chats c ON c.id=g.chat
             LEFT JOIN rewards r ON r.game=g.id WHERE c.active AND c.name IS NOT NULL
             AND g.prompt>0 AND g.winner IS NULL AND g.deadline>? ORDER BY g.deadline LIMIT 6
         """,
             (time.time(),),
         ):
             prize = f"подарок за {price} ⭐" if price else "промокод"
-            rows.append([link(f"Идёт №{gid} · {prize}", f"{name}/{prompt}")])
+            rows.append(
+                [link(f"{contests.NAMES[kind]} №{gid} · {prize}", f"{name}/{prompt}")]
+            )
         text += "\n\nОткрытые раунды ↓" if rows else "\n\nСейчас нет открытых раундов."
         slots = schedule(db)
         if slots:
@@ -255,6 +273,18 @@ async def navigate(call: CallbackQuery, net, username, bot, manager):
         checkout.sandbox() and (page == "balance" or page.startswith("sim:"))
     ):
         checkout.clear(net.db, uid)
+    if page.startswith(("leadok:", "leadno:")):
+        try:
+            scouts.review(
+                net.db,
+                manager,
+                uid,
+                int(page.split(":")[1]),
+                page.startswith("leadok:"),
+            )
+        except (ValueError, OverflowError):
+            return await call.answer("Нет доступа или заявка закрыта", show_alert=True)
+        page = "leads"
     if page.startswith("connect:"):
         try:
             await connections.select_slot(net.db, uid, manager, page.partition(":")[2])

@@ -26,12 +26,12 @@ def limit():
 
 def reserved(db):
     return db.execute("""SELECT coalesce(sum(price),0) FROM rewards JOIN games ON id=game
-    WHERE winner IS NOT NULL OR deadline IS NULL OR deadline>unixepoch()""").fetchone()[
+    WHERE winner IS NOT NULL OR deadline IS NULL OR deadline>unixepoch() OR (kind IN ('dice','top') AND prompt IS NOT NULL AND closed=0)""").fetchone()[
         0
     ]
 
 
-def create(db, chat, word, hint, gift, price, balance):
+def create(db, chat, word, hint, gift, price, balance, kind="word"):
     with db:
         total = reserved(db)
         spent = db.execute(
@@ -39,7 +39,7 @@ def create(db, chat, word, hint, gift, price, balance):
         ).fetchone()[0]
         if price <= 0 or price + total > limit() or price + total - spent > balance:
             raise ValueError("Недостаточно свободного баланса или лимита подарков.")
-        gid = games.insert(db, chat, word, None, hint)
+        gid = games.insert(db, chat, word, None, hint, kind)
         db.execute(
             "INSERT INTO rewards(game,gift,price) VALUES(?,?,?)", (gid, gift, price)
         )

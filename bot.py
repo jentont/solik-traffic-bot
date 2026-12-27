@@ -25,8 +25,11 @@ from network import Network
 from storage import manager_id, database_path, setup_team
 from menu import router, menu, destination, banner
 import games
+import scouts
+import contests, contest_bot
 
 dp = Dispatcher()
+dp.message.outer_middleware(contest_bot.observe)
 
 
 def button(label, url):
@@ -320,7 +323,10 @@ async def handle(
             )
         if cmd == "play":
             gid = number(args)
-            prompt = await message.answer(games.reserve_game(net.db, cid, gid))
+            prompt = await message.answer(
+                games.reserve_game(net.db, cid, gid),
+                reply_markup=contests.buttons(net.db, gid),
+            )
             with net.db:
                 net.db.execute(
                     "UPDATE games SET prompt=? WHERE id=?", (prompt.message_id, gid)
@@ -429,6 +435,8 @@ async def helpdesk(
     await message.answer("Ответ отправлен.")
 
 
+dp.include_router(scouts.router)
+dp.include_router(contest_bot.router)
 dp.include_router(rewards.router)
 dp.include_router(checkout.router)
 dp.include_router(operations.router)
@@ -463,6 +471,7 @@ async def main():
                 await asyncio.wait_for(icons.refresh(bot, profile.username), timeout=7)
             except asyncio.TimeoutError:
                 print("Emoji check timed out", flush=True)
+        referee = asyncio.create_task(contest_bot.worker(bot, net.db, manager_id()))
         payout = asyncio.create_task(rewards.worker(bot, net))
         worker = asyncio.create_task(operations.reminders(bot, net))
         launcher = asyncio.create_task(rotation.launch(bot, net))
@@ -475,10 +484,13 @@ async def main():
                 handle_as_tasks=False,
             )
         finally:
+            referee.cancel()
             payout.cancel()
             worker.cancel()
             launcher.cancel()
-            await asyncio.gather(worker, launcher, payout, return_exceptions=True)
+            await asyncio.gather(
+                worker, launcher, payout, referee, return_exceptions=True
+            )
             net.db.close()
 
 

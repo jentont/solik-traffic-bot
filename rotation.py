@@ -47,7 +47,7 @@ def plan(db, now=None):
                     + ((i // 7 + round_id * 60 + j) % 120) * 300
                 )
                 if day not in used and at // 300 not in taken:
-                    result.append((chat, at, "Угадай слово"))
+                    result.append((chat, at, "Игра с Соликом"))
                     used.add(day)
                     taken.add(at // 300)
                     break
@@ -87,7 +87,7 @@ def due(db):
 
 
 async def launch(bot, net):
-    import asyncio, games
+    import asyncio, games, contests
     from aiogram.exceptions import TelegramAPIError
 
     db = net.db
@@ -102,7 +102,9 @@ async def launch(bot, net):
             with db:
                 db.execute("UPDATE planned SET state='sending' WHERE slot=?", (sid,))
             try:
-                message = await bot.send_message(chat, text)
+                message = await bot.send_message(
+                    chat, text, reply_markup=contests.buttons(db, gid)
+                )
             except TelegramAPIError:
                 with db:
                     db.execute("UPDATE planned SET state='check' WHERE slot=?", (sid,))

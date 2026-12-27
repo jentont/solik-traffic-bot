@@ -1,3 +1,4 @@
+import contests, secrets
 import re
 import time
 
@@ -12,26 +13,30 @@ def setup(db):
         id INTEGER PRIMARY KEY, chat INTEGER, word TEXT, hint TEXT, code TEXT UNIQUE,
         prompt INTEGER, deadline REAL, winner INTEGER, answer INTEGER)""")
 
+    contests.setup(db)
     db.execute("CREATE INDEX IF NOT EXISTS game_queue ON games(chat,deadline)")
     db.execute("CREATE INDEX IF NOT EXISTS game_prompt ON games(chat,prompt)")
 
 
-def prepare(db, chat, word, code, hint):
+def prepare(db, chat, word, code, hint, kind="word"):
     with db:
-        return insert(db, chat, word, code, hint)
+        return insert(db, chat, word, code, hint, kind)
 
 
-def insert(db, chat, word, code, hint):
+def insert(db, chat, word, code, hint, kind="word"):
     if (
-        not re.fullmatch("[а-яёА-ЯЁ]{4,18}", word)
+        kind not in contests.NAMES
+        or (kind == "word" and not re.fullmatch("[а-яёА-ЯЁ]{4,18}", word))
+        or (kind == "rebus" and not re.fullmatch("[а-яёА-ЯЁ]{2,30}", word))
+        or (kind == "number" and not re.fullmatch(r"[1-9][0-9]?|100", word))
         or not 1 <= len(hint) <= 200
         or (code is not None and not 1 <= len(code.upper()) <= 64)
     ):
         raise ValueError("Нужно русское слово из 4–18 букв, код и короткая подсказка.")
     row = db.execute(
-        """INSERT OR IGNORE INTO games(chat,word,hint,code)
-            SELECT id,?,?,? FROM chats WHERE id=? AND active""",
-        (word.lower(), hint, code.upper() if code else None, chat),
+        """INSERT OR IGNORE INTO games(chat,word,hint,code,kind)
+            SELECT id,?,?,?,? FROM chats WHERE id=? AND active""",
+        (word.lower(), hint, code.upper() if code else None, kind, chat),
     )
     if not row.rowcount:
         raise ValueError("Проверьте подключение группы и уникальность кода.")
@@ -40,18 +45,32 @@ def insert(db, chat, word, code, hint):
 
 def reserve_game(db, chat, gid):
     with db:
+        now = time.time()
         if not db.execute(
-            """UPDATE games SET deadline=? WHERE id=? AND chat=? AND deadline IS NULL
+            """UPDATE games SET deadline=?+CASE WHEN kind='top' THEN 1 ELSE 180 END,
+            nonce=?,reveal=CASE WHEN kind='cat' THEN ? END WHERE id=? AND chat=? AND deadline IS NULL
             AND chat IN (SELECT id FROM chats WHERE active)
             AND NOT EXISTS (SELECT 1 FROM games WHERE chat=? AND deadline>? AND winner IS NULL)""",
-            (time.time() + 180, gid, chat, chat, time.time()),
+            (
+                now,
+                secrets.token_hex(8),
+                now + 5 + secrets.randbelow(26),
+                gid,
+                chat,
+                chat,
+                now,
+            ),
         ).rowcount:
             raise ValueError("Раунд недоступен или уже идёт игра.")
-        word, hint = db.execute(
-            "SELECT word,hint FROM games WHERE id=?", (gid,)
+        word, hint, kind = db.execute(
+            "SELECT word,hint,kind FROM games WHERE id=?", (gid,)
         ).fetchone()
         gift = db.execute("SELECT price FROM rewards WHERE game=?", (gid,)).fetchone()
         prize = f"подарок Telegram за {gift[0]} ⭐" if gift else "промокод на эмодзи"
+        if kind != "word":
+            clue = hint + "\n" if kind == "rebus" else ""
+            timer = "Итоги за неделю" if kind == "top" else "3 минуты"
+            return f"{contests.NAMES[kind]} · №{gid} · {timer}\n\n{clue}{contests.RULES[kind]}\n\nПриз · {prize}"
         mask = " ".join(c.upper() if i in (0, 2) else "▪" for i, c in enumerate(word))
         return (
             f"🧩 Угадай слово · раунд №{gid}\n\n{mask}\n{hint}\n\n"
@@ -63,6 +82,20 @@ def reserve_game(db, chat, gid):
 def guess(db, chat, prompt, uid, mid, text):
     with db:
         now = time.time()
+        row = db.execute(
+            """SELECT id,kind FROM games WHERE chat=? AND prompt=? AND winner IS NULL AND deadline>? AND chat IN (SELECT id FROM chats WHERE active)""",
+            (chat, prompt, now),
+        ).fetchone()
+        if not row or row[1] not in ("word", "rebus", "number"):
+            return 0
+        if row[1] == "number":
+            if not re.fullmatch("[1-9][0-9]?|100", text.strip()):
+                return 0
+            if not db.execute(
+                """INSERT OR IGNORE INTO attempts SELECT ?,?,?,? WHERE (SELECT count(*) FROM attempts WHERE game=? AND uid=?)<5""",
+                (row[0], uid, int(text), mid, row[0], uid),
+            ).rowcount:
+                return 0
         db.execute(
             """INSERT OR IGNORE INTO players(game,player)
             SELECT id,? FROM games WHERE chat=? AND prompt=? AND winner IS NULL

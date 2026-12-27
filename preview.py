@@ -66,6 +66,7 @@ def build():
                 "balance",
                 "helpdesk",
                 "partner",
+                "scout",
                 "cabinet",
                 "myslots",
                 "mytraffic",
