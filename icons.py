@@ -90,8 +90,31 @@ def premium_button(*, text, callback_data=None, url=None):
             if tab.startswith("buy_")
             else "chat"
         )
+    if tab.startswith("club:"):
+        action = tab.split(":")[1]
+        icon = {
+            "rental": "grid",
+            "list": "gift",
+            "market": "gift",
+            "names": "users",
+            "lot": "gift",
+            "group": "gift",
+            "sale": "cart",
+            "mine": "history",
+            "watch": "bell",
+            "earn": "star",
+            "premium": "star",
+            "find": "grid",
+            "flt": "calendar",
+            "rent": "calendar_check",
+            "buy": "cart",
+        }.get(action, icon)
     symbol = {
-        "list": "nft",
+        "rental": "nft",
+        "list": "gift",
+        "sale": "wallet",
+        "group": "gift",
+        "names": "friends",
         "lot": "gift",
         "watch": "bell",
         "mine": "clock",

@@ -3,6 +3,9 @@
 import asyncio, os, re, secrets, time
 from datetime import datetime
 import aiohttp
+from aiogram.types import ForceReply
+from cards import show_card
+from rentals import key, market, normalize, rental, CATEGORIES, DAY
 from aiogram import Router, F
 from aiogram.filters import Command
 from aiogram.types import InlineKeyboardMarkup, LabeledPrice
@@ -11,7 +14,6 @@ from icons import premium_button
 from operations import MSK, stamp
 
 router = Router()
-DAY = 86400
 PRICE = 2000
 PREM = {3: 1000, 6: 1500, 12: 2500}
 
@@ -129,47 +131,200 @@ def award(db, i, n):
         )
 
 
-def key(label, data):
-    return premium_button(text=label, callback_data="club:" + data)
-
-
 def kb(rows):
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def catalog(db, u, offset=0):
-    watch = db.execute("SELECT watch FROM sol_people WHERE uid=?", (u,)).fetchone()[0]
-    text = f"Коллекция Солика · {balance(db, u)} S\n\n24 часа за 2 000 S. Без оплаты деньгами. Время идёт с подтверждения выдачи."
-    rows = []
-    gifts = db.execute(
-        """SELECT p.id,slug,sale,state,until FROM sol_pool p LEFT JOIN sol_jobs j ON j.item=p.id AND state IN ('pending','active','verify','sold') WHERE sale>=0 AND (state IS NULL OR state!='sold') ORDER BY state IS NOT NULL,p.id LIMIT 6 OFFSET ?""",
-        (offset,),
-    ).fetchall()
-    for i, slug, sale, state, end in gifts[:5]:
-        text += f"\n\n{slug} · " + (
-            "до " + stamp(end) + " МСК" if end else "занят" if state else "свободен"
-        )
-        if not state:
-            rows.append([key(slug, f"lot:{i}")])
-    if not gifts:
-        text += "\n\nСвободных подарков пока нет."
+def points(n):
+    return f"{n:,}".replace(",", " ")
+
+
+def title(slug):
+    name, number = slug.split("-")
+    return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name) + " #" + number
+
+
+def inventory(db):
+    return db.execute("""
+        SELECT p.id,slug,sale,state,until FROM sol_pool p
+        LEFT JOIN sol_jobs j ON j.item=p.id AND state IN ('pending','active','verify','sold')
+        WHERE sale>=0 AND (state IS NULL OR state!='sold')
+        ORDER BY state IS NOT NULL, slug COLLATE NOCASE
+    """).fetchall()
+
+
+def pager(rows, count, offset, size, route):
     nav = []
     if offset:
-        nav.append(key("Назад", f"list:{offset - 5}"))
-    if len(gifts) > 5:
-        nav.append(key("Ещё", f"list:{offset + 5}"))
+        nav.append(key("‹ Назад", f"{route}:{max(0, offset - size)}"))
+    if offset + size < count:
+        nav.append(key("Далее ›", f"{route}:{offset + size}"))
     if nav:
         rows.append(nav)
+
+
+def catalog(db, u, offset=0):
+    watch = db.execute("SELECT watch FROM sol_people WHERE uid=?", (u,)).fetchone()[0]
+    groups = {}
+    free = 0
+    for i, slug, _, state, _ in inventory(db):
+        name = title(slug).split(" #")[0]
+        groups.setdefault(name.casefold(), (name, i))
+        free += not state
+    text = (
+        f"<b>Бесплатные NFT</b> · {points(balance(db, u))} S\n"
+        f"24 часа за {points(PRICE)} S · без оплаты деньгами\n\n"
+    )
+    text += (
+        f"Выбери коллекцию. Свободно подарков — {free}."
+        if groups
+        else "Подарков пока нет. Включи уведомления об освобождении."
+    )
+    rows = [[key("Заработать S", "earn"), key("Купить навсегда", "sale")]]
+    buttons = [
+        key(name, f"group:{i}")
+        for name, i in list(groups.values())[offset : offset + 10]
+    ]
+    pair = []
+    for button in buttons:
+        if len(button.text) > 14:
+            if pair:
+                rows.append(pair)
+                pair = []
+            rows.append([button])
+        else:
+            pair.append(button)
+            if len(pair) == 2:
+                rows.append(pair)
+                pair = []
+    if pair:
+        rows.append(pair)
+    pager(rows, len(groups), offset, 10, "list")
     rows += [
+        [key("Поиск по названию", "find:list")],
         [
             key(
                 "Отключить уведомления" if watch else "Сообщить, когда освободится",
                 f"watch:{1 - watch}",
             )
         ],
-        [key("Заработать S", "earn"), key("Мои NFT", "mine")],
-        [key("Marketapp", "market")],
+        [key("Мои NFT", "mine"), key("Аренда NFT", "rental")],
     ]
+    return text, rows
+
+
+def gifts(db, u, mode, term="", offset=0):
+    items = inventory(db)
+    back = "list"
+    route = mode + ":" + term
+    if mode == "group":
+        ref = db.execute(
+            "SELECT slug FROM sol_pool WHERE id=?", (int(term),)
+        ).fetchone()
+        if not ref:
+            raise ValueError("Открой каталог заново.")
+        label = title(ref[0]).split(" #")[0]
+        items = [
+            r
+            for r in items
+            if r[1].split("-")[0].lower() == ref[0].split("-")[0].lower()
+        ]
+    else:
+        if not re.fullmatch("[a-z0-9_]{0,32}", term):
+            raise ValueError("Проверь название.")
+        items = [r for r in items if term in normalize(r[1])]
+        label = f"Поиск · {term}"
+        if mode == "sale":
+            items = sorted(
+                (r for r in items if r[2] > 0 and not r[3]), key=lambda r: r[2]
+            )
+            label = "Купить навсегда"
+            if term:
+                back = "sale"
+    text = f"<b>{label}</b> · {points(balance(db, u))} S\n"
+    text += (
+        "Цена выкупа указана у каждого подарка."
+        if mode == "sale"
+        else f"Аренда на 24 часа · {points(PRICE)} S"
+    )
+    rows = []
+    for i, slug, sale, state, end in items[offset : offset + 6]:
+        if state:
+            text += (
+                "\n"
+                + title(slug)
+                + " · "
+                + ("до " + stamp(end) + " МСК" if end else "занят")
+            )
+        else:
+            suffix = f" · {points(sale)} S" if mode == "sale" else ""
+            rows.append(
+                [
+                    key(
+                        title(slug) + suffix,
+                        f"lot:{i}:" + ("sale" if mode == "sale" else "group"),
+                    )
+                ]
+            )
+    if not items:
+        text += (
+            "\n\nПодарков для выкупа пока нет."
+            if mode == "sale" and not term
+            else "\n\nНичего не нашлось. Попробуй другое название."
+        )
+    pager(rows, len(items), offset, 6, route)
+    rows.append(
+        [key("Поиск по названию", "find:" + ("sale" if mode == "sale" else "list"))]
+    )
+    rows.append(
+        [
+            key("К выкупу" if back == "sale" else "Все коллекции", back),
+            key("Заработать S", "earn"),
+        ]
+    )
+    return text, rows
+
+
+def lot(db, u, item, source="group"):
+    r = next((x for x in inventory(db) if x[0] == item), None)
+    if not r or r[3]:
+        raise ValueError("Подарок уже недоступен. Обнови каталог.")
+    _, slug, sale, _, _ = r
+    text = (
+        f"<b>{title(slug)}</b> · баланс {points(balance(db, u))} S\n\n"
+        "Срок аренды начнётся после ручной выдачи. До этого S в резерве. При отказе они вернутся на баланс."
+    )
+    rows = [[premium_button(text="Посмотреть NFT", url="https://t.me/nft/" + slug)]]
+    if source != "sale":
+        rows.append(
+            [
+                key(
+                    f"Арендовать · {points(PRICE)} S / 24 ч",
+                    f"rent:{item}:{PRICE}",
+                    True,
+                )
+            ]
+        )
+    if sale:
+        rows.append(
+            [
+                key(
+                    f"Купить навсегда · {points(sale)} S",
+                    f"buy:{item}:{sale}",
+                    source == "sale",
+                )
+            ]
+        )
+    elif source == "sale":
+        raise ValueError("Выкуп больше недоступен.")
+    rows.append(
+        [
+            key("К выкупу", "sale")
+            if source == "sale"
+            else key("К коллекции", f"group:{item}"),
+            key("Заработать S", "earn"),
+        ]
+    )
     return text, rows
 
 
@@ -301,41 +456,49 @@ async def daily(db, u, bot, username):
     return bonus
 
 
-async def market():
-    token = os.getenv("MARKETAPP_TOKEN")
-    if not token:
-        return "Каталог Marketapp пока не подключён.", []
-    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=7)) as s:
-        async with s.get(
-            "https://api.marketapp.org/v1/rent/gifts/",
-            params={"sort_by": "price_per_day", "limit": 40},
-            headers={"Authorization": token},
-            allow_redirects=False,
-        ) as r:
-            if r.status != 200:
-                raise ValueError("Каталог временно недоступен.")
-            items = (await r.json())["items"]
-    rows = []
-    for it in items:
-        if int(it["min_duration"]) <= DAY <= int(it["max_duration"]) and re.fullmatch(
-            r"[a-zA-Z0-9_-]{48}", it["nft_address"]
-        ):
-            rows.append(
-                [
-                    premium_button(
-                        text=f"{it['nft_name']} · {int(it['price_per_day']) / 1e9:g} TON",
-                        url=f"https://marketapp.org/nft/{it['nft_address']}/",
-                    )
-                ]
-            )
-            if len(rows) == 6:
-                break
-    return (
-        "Marketapp · предложения на сутки\nОформление на стороне площадки."
-        if rows
-        else "Нет доступных лотов на сутки.",
-        rows,
+def with_home(rows):
+    return kb(rows + [[premium_button(text="В меню", callback_data="menu:home")]])
+
+
+PROMPTS = {
+    "list": "Пришли название или номер подарка в ответ на это сообщение.",
+    "sale": "Пришли название или номер подарка для выкупа в ответ на это сообщение.",
+    "market": "Пришли название подарка из подборки Marketapp в ответ на это сообщение.",
+    "names": "Пришли юзернейм или его часть из подборки Marketapp в ответ на это сообщение.",
+}
+_searches = {}
+
+
+def search_reply(message):
+    entry = _searches.get(message.from_user.id)
+    return bool(
+        entry
+        and message.reply_to_message
+        and entry[0] == message.reply_to_message.message_id
     )
+
+
+@router.message(
+    F.chat.type == "private",
+    F.reply_to_message,
+    F.text,
+    ~F.text.startswith("/"),
+    search_reply,
+)
+async def search(message, net):
+    u = message.from_user.id
+    _, args, until = _searches.pop(u)
+    mode, *filters = args
+    query = normalize(message.text)
+    if time.monotonic() > until or not re.fullmatch("[a-z0-9_]{1,32}", query):
+        text = "Начни поиск заново. Введи до 32 латинских букв, цифр или знаков подчёркивания."
+        rows = [[key("Повторить поиск", "find:" + ":".join(args))]]
+    elif mode in CATEGORIES:
+        days, batch_id = filters
+        text, rows = await market(mode, [days, "0", batch_id, query])
+    else:
+        text, rows = gifts(net.db, u, "sale" if mode == "sale" else "results", query)
+    await show_card(message, "solik", text, with_home(rows), "HTML")
 
 
 @router.callback_query(F.data.startswith("club:"), F.message.chat.type == "private")
@@ -353,8 +516,31 @@ async def click(call, net, bot, username, manager):
                 )
         if a in ("watch", "list"):
             text, rows = catalog(db, u, int(v[0]) if a == "list" and v else 0)
-        elif a == "market":
-            text, rows = await market()
+        elif a == "rental":
+            text, rows = rental()
+        elif a == "find":
+            await call.answer()
+            prompt = await call.message.answer(
+                PROMPTS[v[0]],
+                reply_markup=ForceReply(
+                    input_field_placeholder="@username"
+                    if v[0] == "names"
+                    else "Например, Lol Pop"
+                ),
+            )
+            if len(_searches) >= 4096:
+                _searches.pop(next(iter(_searches)))
+            _searches[u] = (prompt.message_id, v, time.monotonic() + 300)
+            return
+        elif a in CATEGORIES or a == "flt":
+            kind = v.pop(0) if a == "flt" else a
+            if kind not in CATEGORIES:
+                raise ValueError("Открой меню аренды заново.")
+            text, rows = await market(kind, v, a == "flt")
+        elif a in ("group", "sale", "results"):
+            text, rows = gifts(
+                db, u, a, v[0] if v else "", int(v[1]) if len(v) > 1 else 0
+            )
         elif a == "mine":
             text = "Мои заявки · МСК"
             states = dict(
@@ -379,23 +565,11 @@ async def click(call, net, bot, username, manager):
                     if a == "daily"
                     else ""
                 )
-                + f"Баланс · {balance(db, u)} S\n\nНовый друг · 1 000 S за первый запуск по ссылке\nhttps://t.me/{username}?start=friend_{invite}\n\nДобавь @{username} в био и забирай бонус раз в день по Москве. Без NFT · 10 S, с 1–4 видимыми NFT · 25 S, с 5 и больше · 50 S.\n\nВидео о Солике · /tiktok ссылка\nСумму определяет владелец после проверки.\n\nПривязка профиля сайта · /pair"
+                + f"Баланс · {points(balance(db, u))} S\n\nНовый друг · 1 000 S за первый запуск по ссылке\nhttps://t.me/{username}?start=friend_{invite}\n\nДобавь @{username} в био и забирай бонус раз в день по Москве. Без NFT · 10 S, с 1–4 видимыми NFT · 25 S, с 5 и больше · 50 S.\n\nВидео о Солике · /tiktok ссылка\nСумму определяет владелец после проверки.\n\nПривязка профиля сайта · /pair"
             )
             rows = [[key("Проверить профиль", "daily")]]
         elif a == "lot":
-            item = int(v[0])
-            r = db.execute(
-                "SELECT slug,sale FROM sol_pool WHERE id=? AND sale>=0", (item,)
-            ).fetchone()
-            if not r:
-                raise ValueError("Лот недоступен.")
-            text = f"{r[0]} · {balance(db, u)} S\n\nПодтверди резерв. S замораживаются до ручной выдачи. При отказе они вернутся. Для связи используй /help и номер заявки."
-            rows = [
-                [premium_button(text="Посмотреть NFT", url="https://t.me/nft/" + r[0])],
-                [key("Аренда · 2 000 S / сутки", f"rent:{item}:{PRICE}")],
-            ]
-            if r[1]:
-                rows.append([key(f"Купить навсегда · {r[1]} S", f"buy:{item}:{r[1]}")])
+            text, rows = lot(db, u, int(v[0]), v[1] if len(v) > 1 else "group")
         elif a in ("rent", "buy"):
             job = book(db, u, int(v[0]), a, int(v[1]))
             text = f"Заявка №{job} · ожидает выдачи. Свяжись с командой через /help. Не передавай ключи кошелька."
@@ -431,13 +605,10 @@ async def click(call, net, bot, username, manager):
             return await call.answer()
         else:
             raise ValueError("Открой меню заново.")
-        if a not in ("list", "watch"):
-            rows.append([key("Коллекция", "list")])
-        rows.append([premium_button(text="В меню", callback_data="menu:home")])
+        if a in ("earn", "daily", "mine", "buy", "rent"):
+            rows.append([key("Бесплатные NFT", "list")])
         await call.answer()
-        await call.message.answer(
-            text, reply_markup=kb(rows), disable_web_page_preview=True
-        )
+        await show_card(call.message, "solik", text, with_home(rows), "HTML", edit=True)
     except (TelegramAPIError, aiohttp.ClientError, TimeoutError, KeyError):
         await call.answer("Сервис временно недоступен", show_alert=True)
     except ValueError as exc:

@@ -1,34 +1,76 @@
 <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Солик · Демо</title>
 <style>
 *{box-sizing:border-box}body{margin:0;color:#fff;background:radial-gradient(ellipse at top,#252c37,#101319 70%);background-color:#0c0d11;font:16px/1.4 'Segoe UI',sans-serif}main{width:min(460px,96%);margin:4vh auto}header,nav,section{display:flex;align-items:center;gap:5px}header{padding:15px 5px;gap:12px}header img{width:46px;border-radius:50%}small{color:#aaaeb9}article{background:#202630;border-radius:18px 18px 6px 6px;overflow:hidden}article>img{display:block;width:100%}p{margin:0;padding:16px;white-space:pre-line;overflow-wrap:anywhere}button{flex:1;background:#2c323c;color:white;border:0;border-radius:7px;padding:13px 4px;font:bold 14px 'Segoe UI';cursor:pointer}button:hover{background:#42434e}section{margin-top:5px}nav button{background:#191e26;color:#aaa}nav .active{background:#dde4ee;color:#141414}footer{font-size:13px;color:#acadb6;text-align:center;margin:15px}section button{display:flex;align-items:center;justify-content:center;gap:6px;padding:10px 3px}section button img{width:22px;height:22px}html{min-height:100%}body{margin:0;min-height:100vh}main{margin:0 auto;padding:18px 0}article>img{max-height:none}#copy{font-size:15px;padding:14px 16px;line-height:1.48}#copy>b{font-size:18px}#copy img{width:20px;vertical-align:-4px}blockquote{display:inline-block;width:100%;background:#9aacbf17;border-left:3px solid #9aacbf;margin:0;padding:8px 11px;border-radius:5px;box-sizing:border-box}#copy i{color:#b7bac4;font-size:14px}section button{min-height:44px;font-size:clamp(13px,3.6vw,15px)}section button img{width:21px;height:21px}section:first-child button{background:#39475c}section button:hover{background:#47566b}nav{gap:0;background:#191e26;padding:3px;border-radius:10px}nav button{padding:9px 1px}header{padding:10px 4px}footer{font-size:12px} @media(prefers-color-scheme:light){body{background:#e6eaf0;color:#111}article,section button,section:first-child button,nav,nav button{background:white;color:#16171b}nav .active,section button:hover{background:#d3dce8}section img,#copy img{filter:invert(1)}blockquote{background:#e9edf1;border-color:#586c82}#copy i,footer,small{color:#505664}}
-nav button{font-size:clamp(10px,3.15vw,13px)}form{display:flex;gap:6px;margin:4px 0 10px}input{width:66%;font:inherit;border:1px solid #8191a5;background:transparent;color:inherit;padding:9px;border-radius:8px}form button{background:#41536b;color:white}</style>
+nav button{font-size:clamp(10px,3.15vw,13px)}form{display:flex;gap:6px;margin:4px 0 10px}input{width:66%;font:inherit;border:1px solid #8191a5;background:transparent;color:inherit;padding:9px;border-radius:8px}form button{background:#41536b;color:white}section button.primary,section:first-child button.primary{background:#2379d1;color:#fff;min-height:48px;font-size:16px}
+section button.primary:hover{background:#318bea}
+section button.primary img{filter:none}
+section button{min-width:0;overflow-wrap:anywhere}
+section button.price{color:#74b9ff;font-variant-numeric:tabular-nums}
+@media(prefers-color-scheme:light){section button.price{color:#195fa4}}
+</style>
 <main><nav><button onclick="selectRole(3)">Участник</button><button onclick="selectRole(4)">Партнёр</button><button onclick="selectRole(2)">Помощник</button><button onclick="selectRole(1)">Владелец</button></nav>
 <header><img src="solik-phone.png"><div><b>Солик</b><br><small>бот</small></div></header>
 <article><img src="solik.png"><p id="copy"></p></article><div id="buttons"></div><footer>Демо · Данные вымышлены, отправка отключена</footer></main>
 <script>
 const pages=PAGES_JSON,items=ITEMS_JSON;const wallets={};let dest,qty,user,enabled=0;
 function selectRole(n){user=n;enabled=0;document.querySelectorAll('nav button').forEach((b,i)=>b.classList.toggle('active',[3,4,2,1][i]===n));show('home')}
-let watching=false
+const club=CLUB_JSON
+let watching=0
+function searchRows(mode,duration,value){
+ const clean=v=>v.replace(/[\s@#-]/g,'').toLowerCase()
+ const q=clean(value)
+ if(mode==='list'||mode==='sale'){
+  const offers=Object.entries(club).filter(([id])=>id.startsWith('club:lot:')&&id.endsWith(mode==='sale'?':sale':':group'))
+  return offers.map(([id,[text,buttons]])=>{
+   const title=text.split('</b>')[0].slice(3)
+   const suffix=mode==='sale'?' · '+buttons[1][0][0].split(' · ')[1]:''
+   return [[title+suffix,id,'gift']]
+  }).filter(row=>clean(row[0][0]).includes(q))
+ }
+ const results=new Map()
+ for(const n of [0,1]) for(const row of club['club:'+mode+':'+duration+':'+n+':'+mode+':'][1]){
+  const [name,target]=row[0]
+  if(target==='club:external'&&clean(name).includes(q)) results.set(name,row)
+ }
+ return [...results.values()]
+}
 function show(id){
-if(id==='club:watch'){watching=!watching;id='club:list'}
+document.querySelector('form')?.remove()
+if(id.startsWith('club:watch:')){watching=Number(id.split(':')[2]);id='club:list'}
+if(id==='club:list')id+=watching
+if(['club:names','club:market'].includes(id))id+=':0:0:'+id.slice(5)+':'
+
 if(id.startsWith('connect:')){alert('Демо · проверка токенов доступна только в боте');return}
 if(['on','off'].includes(id)){enabled=Number(id==='on');id='home'}
 let [text,art,rows]=pages[''+user+enabled+id]||['Демонстрация перехода в Telegram','solik',[[['В меню','home']]]];
 
 if(id.startsWith('club:')){
- const section=id.slice(5)
+ const [,section,mode,duration]=id.split(':')
+ const back=[[['Бесплатные NFT','club:list','gift']]]
  const views={
- list:['Коллекция Солика · 2 000 S\n\nАренда на 24 часа за 2 000 S. Выбери подарок.',[[['LushBouquet-12095','club:lot']],[['LolPop-240805','club:lot']],[[watching?'Отключить уведомления':'Сообщить, когда освободится','club:watch']],[['Заработать S','club:earn'],['Мои NFT','club:mine']],[['Marketapp','club:market']]]],
- earn:['Заработать S\n\nПриглашение нового друга · 1 000 S\nБот в описании профиля · 10–50 S в день\nВидео в TikTok · после проверки',[]],
- premium:['Telegram Premium · для себя\n\n3 месяца · 1 000 ⭐\n6 месяцев · 1 500 ⭐\n12 месяцев · 2 500 ⭐',[]],
- mine:['Мои NFT · активных заявок пока нет',[]],
- market:['Предложения Marketapp доступны в подключённом боте.',[]],
- lot:['Резерв NFT · демо\n\nАренда на сутки · 2 000 S\nВыкуп · 30 000 S',[]]}
- ;[text,rows]=views[section]||views.list
- art='gifts';rows.push([['В меню','home']])
+ earn:['<b>Заработать S</b>\n\nПриглашение нового друга · 1 000 S\nБот в описании профиля · 10–50 S в день\nВидео в TikTok · после проверки',back],
+ premium:['<b>Telegram Premium</b> · для себя\n\n3 месяца · 1 000 ⭐\n6 месяцев · 1 500 ⭐\n12 месяцев · 2 500 ⭐',[]],
+ mine:['<b>Мои NFT</b>\nАктивных заявок пока нет.',back],
+ external:['<b>Демо</b>\nВ боте откроется страница выбранного NFT.',[]],
+ }
+ ;[text,rows]=club[id]||views[section]||['<b>Демо</b>\nРезерв и списание S отключены.',back]
+ if(section==='find'){
+  const parent=['list','sale'].includes(mode)?'club:'+mode:'club:'+mode+':'+duration+':0:'+mode+':'
+  const f=document.createElement('form')
+  f.innerHTML='<input required maxlength="32" aria-label="Поиск" placeholder="'+(mode==='names'?'@username':'Название или номер')+'"><button>Найти</button>'
+  f.onsubmit=e=>{
+   e.preventDefault()
+   const found=searchRows(mode,duration,f.firstChild.value)
+   club['club:found']=['<b>Результаты поиска</b>\nНайдено · '+found.length,[...found,[['Новый поиск',id,'grid']],[['К списку',parent,'arrow_left']]]]
+   show('club:found')
+  }
+  text='<b>Поиск</b>\nВведи '+(mode==='names'?'юзернейм':'название или номер подарка')+' целиком или частично.'
+  rows=[[['К списку',parent,'arrow_left']]]
+  document.querySelector('article').after(f)
+ }
+ art='solik';rows=[...rows,[['В меню','home','arrow_left']]]
 }
 if(id==='home')text=text.replace('Баланс · <b>0 S','Баланс · <b>2 000 S')
-document.querySelector('form')?.remove()
 const w=wallets[user]??={sum:0,log:[]}
 if(id.startsWith('sim:')){
  const method={ton:'TON',send:'@send',rub:'Рубли'}[id.split(':')[2]]
@@ -70,13 +112,33 @@ if(/^(approve|revoke|do):/.test(id))text='Действие подтвержде�
 if(id==='sent')text='Пример заявки · отправка отключена';
 let copy=document.getElementById('copy');
 document.querySelector('article>img').src=art+'.png';
-if(id==='home'||art==='partner'||art==='panel'){
+if(id.startsWith('club:')||id==='home'||art==='partner'||art==='panel'){
  copy.innerHTML=text;
  for(const tag of copy.querySelectorAll('tg-emoji')){
  let image=new Image();image.src='icons/'+({1:'star',3:'calendar',9:'dashboard',5:'bell',6:'bell_off'}[tag.getAttribute('emoji-id')])+'.png';image.alt=tag.textContent;tag.replaceWith(image)
  }
 }else copy.textContent=text;let box=document.getElementById('buttons');box.replaceChildren();
-for(let row of rows){let s=document.createElement('section');box.append(s);for(let [label,to,icon] of row){let b=document.createElement('button');let pic=new Image();pic.alt='';pic.src='icons/'+(icon||({home:'arrow_left',sent:'send'}[to]))+'.png';if(icon==='star')pic.src='icons/item_star.png';const emoji={'club:list':'nft','club:mine':'clock','club:premium':'premium','club:watch':'bell','club:earn':'coin','club:market':'nft','club:lot':'gift',stars:'star',gifts:'gift',finance:'wallet',partner:'friends',prizes:'check',on:'bell'}[to];if(emoji){const video=document.createElement('video');video.autoplay=true;video.loop=true;video.muted=true;video.playsInline=true;video.src='silver/'+emoji+'.webm';video.style='width:20px;height:20px;vertical-align:middle;margin-right:5px';b.append(video,label)}else b.append(pic,label);b.onclick=()=>show(to);s.append(b)}}}
+for(const row of rows){
+ const s=document.createElement('section');box.append(s)
+ for(const [label,to,icon,style] of row){
+  const b=document.createElement('button')
+  if(style)b.className=style
+  if(to==='club:external'&&row.length===2&&label===row[1][0])b.className='price'
+  const action=to.startsWith('club:')?to.split(':')[1]:to
+  const emoji={rental:'nft',list:'gift',mine:'clock',premium:'premium',watch:'bell',earn:'coin',market:'nft',names:'friends',lot:'gift',group:'gift',sale:'wallet',rent:'coin',buy:'wallet',stars:'star',gifts:'gift',finance:'wallet',partner:'friends',prizes:'check',on:'bell'}[action]
+  if(emoji&&icon){
+   const video=document.createElement('video')
+   video.autoplay=true;video.loop=true;video.muted=true;video.playsInline=true
+   video.src='silver/'+emoji+'.webm';video.style='width:21px;height:21px'
+   b.append(video)
+  }else if(icon||to==='home'||to==='sent'){
+   const pic=new Image();pic.alt=''
+   pic.src='icons/'+(icon==='star'?'item_star':icon||({home:'arrow_left',sent:'send'}[to]))+'.png'
+   b.append(pic)
+  }
+  b.append(label);b.onclick=()=>show(to);s.append(b)
+ }
+}}
 if(location.hash==='#owner'){selectRole(1);show('panel')}else selectRole(3)
 </script></html>
 

@@ -1,3 +1,5 @@
+import club
+import rentals
 import partners
 import finance
 import payroll
@@ -11,6 +13,46 @@ from network import Network
 from menu import menu, ITEMS, banner
 import headquarters as hq
 from operations import add_slot
+
+
+def demo_club(db,reverse):
+    club.register(db, 3)
+    db.execute("INSERT INTO sol_points(ref,uid,delta) VALUES('demo',3,2000)")
+    samples = [
+        ("CookieHeart-847", 30000), ("IceCream-48", 0), ("LolPop-759", 45000),
+        ("LushBouquet-35", 50000), ("PrettyPosy-201", 0), ("SwagBag-17", 0),
+        ("TamaGadget-26", 0), ("WhipCupcake-91", 170000), ("LolPop-240", 0),
+    ]
+    db.executemany("INSERT INTO sol_pool(slug,sale) VALUES(?,?)",samples)
+    views = {}
+    def add(route, view):
+        text, rows = view
+        views["club:"+route] = [text, [
+            [[k.text, k.callback_data or "club:external",reverse.get(k.icon_custom_emoji_id),k.style]
+              for k in row] for row in rows
+        ]]
+    add("rental", rentals.rental())
+    add("sale",club.gifts(db,3,"sale"))
+    for watch in (0,1):
+        db.execute("UPDATE sol_people SET watch=? WHERE uid=3",(watch,))
+        add(f"list{watch}",club.catalog(db,3))
+    for i,(_,price) in enumerate(samples,1):
+        add(f"group:{i}",club.gifts(db,3,"group",str(i)))
+        add(f"lot:{i}:group",club.lot(db,3,i))
+        if price:
+            add(f"lot:{i}:sale",club.lot(db,3,i,"sale"))
+    for kind in rentals.CATEGORIES:
+        names = ["@solstice","@polaris","@silver","@winter","@snowdrop","@frost","@northern","@comet"] if kind=="names" else [club.title(slug) for slug,_ in samples]
+        batch=rentals.Batch(kind, items=[
+            rentals.Offer(name,"x"*48, (i+1)*12000000, 1 if i%3 else 3, [7,14,30,90][i%4])
+            for i,name in enumerate(names)
+        ])
+        for days in rentals.DURATIONS:
+            for page in [0,1]:
+                route=f"{kind}:{days}:{page}:{kind}:"
+                add(route,rentals.listing(kind,batch,days,page))
+                add("flt:"+route,rentals.durations(kind,route.split(":")[1:]))
+    return views
 
 
 def build():
@@ -123,6 +165,7 @@ def build():
                                 "username"
                                 if k.text == "Другому"
                                 else reverse.get(k.icon_custom_emoji_id),
+                                k.style,
                             ]
                             for k in row
                         ]
@@ -132,6 +175,7 @@ def build():
     html = (
         Path("preview.template")
         .read_text()
+        .replace("CLUB_JSON", json.dumps(demo_club(db, reverse), ensure_ascii=False))
         .replace("PAGES_JSON", json.dumps(pages, ensure_ascii=False))
         .replace("ITEMS_JSON", json.dumps(ITEMS, ensure_ascii=False))
     )
