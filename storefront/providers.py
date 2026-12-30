@@ -77,7 +77,7 @@ class Provider:
                 params=params,
                 allow_redirects=False,
             ) as r:
-                if r.status != 200:
+                if r.status not in (200,201):
                     raise RuntimeError("API unavailable")
                 import json
 
@@ -127,7 +127,7 @@ class Provider:
         pending = {
             r["invoice"]: r
             for r in db.execute(
-                "SELECT * FROM deposits WHERE proof IS NULL AND invoice IS NOT NULL AND created>? ORDER BY created DESC",
+                "SELECT * FROM deposits WHERE proof IS NULL AND kind='send' AND invoice IS NOT NULL AND created>? ORDER BY created DESC",
                 (now() - 86400,),
             )
         }

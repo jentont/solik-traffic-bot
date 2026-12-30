@@ -90,6 +90,33 @@ def premium_button(*, text, callback_data=None, url=None):
             if tab.startswith("buy_")
             else "chat"
         )
+    symbol = {
+        "list": "nft",
+        "lot": "gift",
+        "watch": "bell",
+        "mine": "clock",
+        "premium": "premium",
+        "invoice": "premium",
+        "earn": "coin",
+        "daily": "coin",
+        "rent": "coin",
+        "buy": "wallet",
+        "market": "nft",
+        "finance": "wallet",
+        "partners": "friends",
+        "partner": "friends",
+        "stars": "star",
+        "gifts": "gift",
+        "on": "bell",
+        "prizes": "check",
+    }.get(tab.removeprefix("club:").split(":")[0])
+    if enabled() and symbol in SILVER:
+        return InlineKeyboardButton(
+            text=text,
+            callback_data=callback_data,
+            url=url,
+            icon_custom_emoji_id=SILVER[symbol],
+        )
     return InlineKeyboardButton(
         text=text,
         callback_data=callback_data,
@@ -184,4 +211,67 @@ async def publish(bot, owner, username):
         )
         pack = await bot.get_sticker_set(name)
     install(pack)
+    return "https://t.me/addemoji/" + name
+
+
+SILVER = {}
+SYMBOLS = dict(
+    coin="🪙",
+    nft="💎",
+    gift="🎁",
+    bell="🔔",
+    premium="👑",
+    clock="🕘",
+    wallet="💳",
+    friends="👥",
+    star="⭐",
+    check="✅",
+)
+
+
+def coin():
+    return (
+        f'<tg-emoji emoji-id="{SILVER["coin"]}">🪙</tg-emoji>'
+        if enabled() and "coin" in SILVER
+        else "S"
+    )
+
+
+async def silver(bot, username, owner=None):
+    from aiogram.types import InputSticker, FSInputFile
+    from aiogram.exceptions import TelegramBadRequest
+
+    name = "SolikSilver_by_" + username
+    try:
+        pack = await bot.get_sticker_set(name)
+    except TelegramBadRequest as exc:
+        if not owner or not any(
+            x in str(exc).lower()
+            for x in (
+                "stickerset_invalid",
+                "sticker set not found",
+                "stickerset not found",
+            )
+        ):
+            raise
+        await bot.create_new_sticker_set(
+            user_id=owner,
+            name=name,
+            title="Солик · Серебро",
+            sticker_type="custom_emoji",
+            stickers=[
+                InputSticker(
+                    sticker=FSInputFile(ROOT / "silver" / (k + ".webm")),
+                    format="video",
+                    emoji_list=[e],
+                )
+                for k, e in SYMBOLS.items()
+            ],
+        )
+        pack = await bot.get_sticker_set(name)
+    if len(pack.stickers) != len(SYMBOLS) or not all(
+        i.custom_emoji_id for i in pack.stickers
+    ):
+        raise ValueError("Проверь состав набора.")
+    SILVER.update(zip(SYMBOLS, (i.custom_emoji_id for i in pack.stickers)))
     return "https://t.me/addemoji/" + name

@@ -1,5 +1,7 @@
 import payroll
 import finance
+import club
+from icons import coin
 import scouts
 import contests
 import checkout
@@ -82,11 +84,14 @@ def menu(page, net, uid, username, owner=0, name="друг"):
         status = "Напоминания включены" if enabled else "Напоминания выключены"
         text = (
             f"{rich('star', '⭐')} <b>Привет, {greeting}</b>\n"
-            "Я Солик. Здесь можно заказать звёзды себе или другу, выбрать подарок и найти ближайшую игру.\n\n"
+            "Я Солик. Выбирай NFT, зарабатывай S и участвуй в играх.\n\n"
+            f"Баланс · <b>{club.balance(db, uid)} {coin()}</b>\n\n"
             f"<blockquote>{rich('calendar', '📅')} <b>Ближайшая раздача</b>\n{upcoming}</blockquote>\n"
             f"{rich('bell' if enabled else 'bell_off', '🔔' if enabled else '🔕')} <i>{status}</i>"
         )
         rows = [
+            [club.key("Аренда NFT", "list"), club.key("Заработать S", "earn")],
+            [club.key("Premium", "premium"), club.key("Мои NFT", "mine")],
             [key("Купить звёзды", "stars"), key("Подарки", "gifts")],
             [key("Раздачи", "events"), key("Мои призы", "prizes")],
             [
@@ -253,6 +258,8 @@ def menu(page, net, uid, username, owner=0, name="друг"):
     else:
         text = "Все услуги Солика"
         rows = [
+            [club.key("Аренда NFT", "list"), club.key("Заработать S", "earn")],
+            [club.key("Premium", "premium"), club.key("Мои NFT", "mine")],
             [key("Купить звёзды", "stars"), key("Подарки", "gifts")],
             [key("Раздачи", "events"), key("Мои призы", "prizes")],
             [key("Провести игру в чате", "partner")],

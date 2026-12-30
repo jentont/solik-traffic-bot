@@ -26,6 +26,7 @@ from storage import manager_id, database_path, setup_team
 from menu import router, menu, destination, banner
 import games
 import scouts
+import club
 import contests, contest_bot
 
 dp = Dispatcher()
@@ -117,6 +118,15 @@ async def emoji_check(message: Message, bot: Bot, manager: int, username: str):
     await message.answer("\n".join(lines))
 
 
+@dp.message(Command("silverpack"))
+async def silverpack(message: Message, bot: Bot, manager: int, username: str):
+    if message.chat.type == "private" and message.from_user.id == manager:
+        try:
+            await message.answer(await icons.silver(bot, username, manager))
+        except (TelegramAPIError, ValueError) as exc:
+            await message.answer(str(exc)[:240])
+
+
 @dp.message(Command("whitepack"))
 async def whitepack(message: Message, bot: Bot, manager: int, username: str):
     if message.chat.type == "private" and message.from_user.id == manager:
@@ -181,6 +191,13 @@ async def handle(
     uid, cid = message.from_user.id, message.chat.id
     try:
         if message.chat.type == "private":
+            if cmd == "start":
+                fresh = not net.db.execute(
+                    "SELECT 1 FROM directory WHERE uid=?", (uid,)
+                ).fetchone()
+                club.register(net.db, uid, args, fresh)
+                if args.startswith("friend_"):
+                    args = ""
             checkout.clear(net.db, uid)
             partners.remember(net.db, uid, message.from_user.username)
             if cmd == "services" or (
@@ -435,6 +452,7 @@ async def helpdesk(
     await message.answer("Ответ отправлен.")
 
 
+dp.include_router(club.router)
 dp.include_router(scouts.router)
 dp.include_router(contest_bot.router)
 dp.include_router(rewards.router)
@@ -471,6 +489,11 @@ async def main():
                 await asyncio.wait_for(icons.refresh(bot, profile.username), timeout=7)
             except asyncio.TimeoutError:
                 print("Emoji check timed out", flush=True)
+            try:
+                await asyncio.wait_for(icons.silver(bot, profile.username), timeout=5)
+            except (TelegramAPIError, ValueError, asyncio.TimeoutError):
+                pass
+        releases = asyncio.create_task(club.worker(bot, net.db, manager_id()))
         referee = asyncio.create_task(contest_bot.worker(bot, net.db, manager_id()))
         payout = asyncio.create_task(rewards.worker(bot, net))
         worker = asyncio.create_task(operations.reminders(bot, net))
@@ -484,12 +507,13 @@ async def main():
                 handle_as_tasks=False,
             )
         finally:
+            releases.cancel()
             referee.cancel()
             payout.cancel()
             worker.cancel()
             launcher.cancel()
             await asyncio.gather(
-                worker, launcher, payout, referee, return_exceptions=True
+                worker, launcher, payout, referee, releases, return_exceptions=True
             )
             net.db.close()
 

@@ -44,6 +44,7 @@ def setup(db):
         kind TEXT, note TEXT, voided INTEGER, origin TEXT UNIQUE);
     CREATE TABLE IF NOT EXISTS fin_parts(entry INTEGER, chat INTEGER, amount INTEGER, PRIMARY KEY(entry,chat));
     CREATE TABLE IF NOT EXISTS fin_price(id INTEGER PRIMARY KEY, unit INTEGER);
+    INSERT OR IGNORE INTO fin_price VALUES(1,80);
     CREATE TABLE IF NOT EXISTS fin_gifts(game INTEGER PRIMARY KEY,chat INTEGER,stars INTEGER,unit INTEGER,created INTEGER);
     CREATE TRIGGER IF NOT EXISTS fin_reward AFTER UPDATE OF state ON rewards
     WHEN NEW.state='sent' BEGIN

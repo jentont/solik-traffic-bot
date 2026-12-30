@@ -42,11 +42,11 @@ class Report(unittest.TestCase):
         self.assertNotIn("15 ⭐", f.summary(self.db, "all"))
         with self.db:
             self.db.execute("UPDATE rewards SET state='sent'")
-        self.assertIn("15 ⭐", f.summary(self.db, "month"))
+        self.assertIn("Подарки · −12 ₽", f.summary(self.db, "month"))
         for unit in ["1.45", "2"]:
             f.record(self.db, 1, 1, "finprice", unit)
         f.setup(self.db)
-        self.assertIn("−31,75 ₽", f.summary(self.db, "month", -3))
+        self.assertIn("−22 ₽", f.summary(self.db, "month", -3))
 
     def test_private(self):
         with self.db:

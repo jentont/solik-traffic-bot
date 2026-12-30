@@ -33,13 +33,15 @@ with subprocess.Popen(
             t.get_by_text("1 TON", exact=True).wait_for()
             t.click("#send")
             t.get_by_text("2 TON", exact=True).wait_for()
+            t.click("#rocket")
+            t.get_by_text("3 TON",exact=True).wait_for()
             t.fill("#target", "@demo_solik")
             t.click("#quote")
             t.wait_for_selector("#buy")
             t.screenshot(path="../Solik-web-demo.png", full_page=True)
             t.click("#buy")
             t.wait_for_selector("text=Тест завершён")
-            assert t.locator("#balance").inner_text() == "1.82 TON"
+            assert t.locator("#balance").inner_text() == "2.82 TON"
             t.click("#exit")
             t.fill("#access", key)
             t.click("#enter")

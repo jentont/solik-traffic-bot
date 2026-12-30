@@ -24,6 +24,9 @@ function draw(s){
  el('login').hidden=s.auth
  el('shop').hidden=!s.auth||!el('keybox').hidden
  if(!s.auth)return
+ el('rocket').hidden=!s.rocket
+ el('linked').textContent=s.linked?'Telegram ID · '+s.linked:'Связывай только свой аккаунт. В боте будет виден баланс сайта.'
+ el('pairbox').hidden=!!s.linked;el('unpair').hidden=!s.linked
  el('balance').textContent=s.balance+' TON'
  const box=el('history'),pending=el('pending')
  box.replaceChildren();pending.replaceChildren()
@@ -37,8 +40,8 @@ function draw(s){
   const age=Date.now()/1000-p.created,expired=age>(p.kind==='ton'?604800:1800)
   line(box,'article',(p.proof?'Зачислено':expired?'Срок истёк':'Ожидает оплаты')+' · '+ton(p.amount)+' · '+p.id)
   if(p.proof||expired||pending.childElementCount)continue
-  if(p.kind==='send'){
-   let a=line(pending,'a','Оплатить '+ton(p.amount)+' в @send');a.href=p.url;a.target='_blank';a.rel='noopener'
+  if(p.kind!=='ton'){
+   let a=line(pending,'a','Оплатить '+ton(p.amount)+' в '+(p.kind==='rocket'?'xRocket':'@send'));a.href=p.url;a.target='_blank';a.rel='noopener'
   }else{
    line(pending,'p','Переведи ровно '+ton(p.amount)+' в основной сети TON. Комментарий обязателен. Используй реквизиты один раз.')
    line(pending,'small','Адрес');line(pending,'code',s.address)
@@ -55,7 +58,9 @@ bind('new',async()=>{el('key').textContent=(await api('new')).key;el('keybox').h
 bind('saved',async()=>{el('keybox').hidden=true;el('key').textContent=''})
 bind('enter',async()=>{await api('login',{key:el('access').value});el('access').value=''})
 bind('exit',async()=>{await api('logout');location.reload()})
-for(const kind of ['ton','send'])bind(kind,()=>api('deposit',{kind,amount:el('amount').value.replace(',','.')}))
+bind('pair',async()=>{await api('pair',{pin:el('pin').value.trim()});el('pin').value=''})
+bind('unpair',()=>api('unpair'))
+for(const kind of ['ton','send','rocket'])bind(kind,()=>api('deposit',{kind,amount:el('amount').value.replace(',','.')}))
 for(const n of [50,100,250,500,1000,2500]){
  const b=line(el('packages'),'button',n+' ★');b.className='soft';b.onclick=()=>{el('qty').value=n;invalidate()}
 }

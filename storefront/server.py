@@ -9,6 +9,7 @@ import re
 import secrets
 from urllib.parse import urlsplit
 from aiohttp import web
+from . import bridge, rocket
 from .ledger import open_db, fmt, nano, now, quote, reserve, fulfill, credit
 
 ROOT = Path(__file__).resolve().parent
@@ -34,6 +35,7 @@ def digest(s):
 
 
 def create(db, provider, origin, demo=False):
+    bridge.setup(db)
     app = web.Application(client_max_size=2048)
     db.executescript("""CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,uid TEXT,expires INTEGER);
     CREATE TABLE IF NOT EXISTS limits(k TEXT PRIMARY KEY,minute INTEGER,n INTEGER);""")
@@ -126,21 +128,39 @@ def create(db, provider, origin, demo=False):
                         auth=True,
                         demo=demo,
                         balance=fmt(balance),
+                        rocket=demo or bool(os.getenv("XROCKET_TOKEN")),
+                        linked=(
+                            db.execute(
+                                "SELECT cast(tg as text) FROM paired WHERE buyer=?",
+                                (uid,),
+                            ).fetchone()
+                            or [None]
+                        )[0],
                         history=history,
                         payments=payments,
                         address=provider.address,
                     )
                 )
             throttle(uid, 15)
+            if action == "pair":
+                return web.json_response(
+                    {"linked": bridge.link(db, uid, str(body.get("pin", "")))}
+                )
+            if action == "unpair":
+                with db:
+                    db.execute("DELETE FROM paired WHERE buyer=?", (uid,))
+                return web.json_response({"ok": True})
             if action == "deposit":
                 kind = body.get("kind")
                 amount = nano(body.get("amount"))
-                if kind not in ("ton", "send") or not nano("0.1") <= amount <= nano(
-                    "20"
-                ):
+                if kind not in ("ton", "send", "rocket") or not nano(
+                    "0.1"
+                ) <= amount <= nano("20"):
                     raise ValueError("Пополнение от 0,1 до 20 TON")
                 ref = "solik-" + secrets.token_hex(12)
                 invoice = url = None
+                if kind == "rocket" and not demo:
+                    invoice, url = await rocket.invoice(provider, ref, amount)
                 if kind == "send" and not demo:
                     invoice, url = await provider.invoice(ref, amount)
                 with db:
@@ -186,6 +206,7 @@ def create(db, provider, origin, demo=False):
                             "Недостаточно",
                             "Цена устарела",
                             "Пополнение от",
+                            "Проверь код",
                             "Проверь сумму",
                             "Проверь получателя",
                         )
@@ -248,7 +269,11 @@ def create(db, provider, origin, demo=False):
         if not demo:
             tasks.extend(
                 asyncio.create_task(poll(fn))
-                for fn in (provider.check_chain, provider.check_invoices)
+                for fn in (
+                    provider.check_chain,
+                    provider.check_invoices,
+                    lambda db: rocket.check(provider, db),
+                )
             )
         yield
         for t in tasks:

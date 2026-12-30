@@ -8,11 +8,26 @@ nav button{font-size:clamp(10px,3.15vw,13px)}form{display:flex;gap:6px;margin:4p
 <script>
 const pages=PAGES_JSON,items=ITEMS_JSON;const wallets={};let dest,qty,user,enabled=0;
 function selectRole(n){user=n;enabled=0;document.querySelectorAll('nav button').forEach((b,i)=>b.classList.toggle('active',[3,4,2,1][i]===n));show('home')}
+let watching=false
 function show(id){
+if(id==='club:watch'){watching=!watching;id='club:list'}
 if(id.startsWith('connect:')){alert('Демо · проверка токенов доступна только в боте');return}
 if(['on','off'].includes(id)){enabled=Number(id==='on');id='home'}
 let [text,art,rows]=pages[''+user+enabled+id]||['Демонстрация перехода в Telegram','solik',[[['В меню','home']]]];
 
+if(id.startsWith('club:')){
+ const section=id.slice(5)
+ const views={
+ list:['Коллекция Солика · 2 000 S\n\nАренда на 24 часа за 2 000 S. Выбери подарок.',[[['LushBouquet-12095','club:lot']],[['LolPop-240805','club:lot']],[[watching?'Отключить уведомления':'Сообщить, когда освободится','club:watch']],[['Заработать S','club:earn'],['Мои NFT','club:mine']],[['Marketapp','club:market']]]],
+ earn:['Заработать S\n\nПриглашение нового друга · 1 000 S\nБот в описании профиля · 10–50 S в день\nВидео в TikTok · после проверки',[]],
+ premium:['Telegram Premium · для себя\n\n3 месяца · 1 000 ⭐\n6 месяцев · 1 500 ⭐\n12 месяцев · 2 500 ⭐',[]],
+ mine:['Мои NFT · активных заявок пока нет',[]],
+ market:['Предложения Marketapp доступны в подключённом боте.',[]],
+ lot:['Резерв NFT · демо\n\nАренда на сутки · 2 000 S\nВыкуп · 30 000 S',[]]}
+ ;[text,rows]=views[section]||views.list
+ art='gifts';rows.push([['В меню','home']])
+}
+if(id==='home')text=text.replace('Баланс · <b>0 S','Баланс · <b>2 000 S')
 document.querySelector('form')?.remove()
 const w=wallets[user]??={sum:0,log:[]}
 if(id.startsWith('sim:')){
@@ -61,7 +76,7 @@ if(id==='home'||art==='partner'||art==='panel'){
  let image=new Image();image.src='icons/'+({1:'star',3:'calendar',9:'dashboard',5:'bell',6:'bell_off'}[tag.getAttribute('emoji-id')])+'.png';image.alt=tag.textContent;tag.replaceWith(image)
  }
 }else copy.textContent=text;let box=document.getElementById('buttons');box.replaceChildren();
-for(let row of rows){let s=document.createElement('section');box.append(s);for(let [label,to,icon] of row){let b=document.createElement('button');let pic=new Image();pic.alt='';pic.src='icons/'+(icon||({home:'arrow_left',sent:'send'}[to]))+'.png';if(icon==='star')pic.src='icons/item_star.png';b.append(pic,label);b.onclick=()=>show(to);s.append(b)}}}
+for(let row of rows){let s=document.createElement('section');box.append(s);for(let [label,to,icon] of row){let b=document.createElement('button');let pic=new Image();pic.alt='';pic.src='icons/'+(icon||({home:'arrow_left',sent:'send'}[to]))+'.png';if(icon==='star')pic.src='icons/item_star.png';const emoji={'club:list':'nft','club:mine':'clock','club:premium':'premium','club:watch':'bell','club:earn':'coin','club:market':'nft','club:lot':'gift',stars:'star',gifts:'gift',finance:'wallet',partner:'friends',prizes:'check',on:'bell'}[to];if(emoji){const video=document.createElement('video');video.autoplay=true;video.loop=true;video.muted=true;video.playsInline=true;video.src='silver/'+emoji+'.webm';video.style='width:20px;height:20px;vertical-align:middle;margin-right:5px';b.append(video,label)}else b.append(pic,label);b.onclick=()=>show(to);s.append(b)}}}
 if(location.hash==='#owner'){selectRole(1);show('panel')}else selectRole(3)
 </script></html>
 
