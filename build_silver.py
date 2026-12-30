@@ -32,13 +32,16 @@ def frame(k, t):
     return f'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><defs><linearGradient id="g" x2="0.35" y2="1"><stop stop-color="#d2e6ff"/><stop offset=".48" stop-color="white"/><stop offset="1" stop-color="#8cbafa"/></linearGradient></defs>{body}</svg>'
 
 
+FPS = 24
+FRAMES = 36
+
 with sync_playwright() as pw:
     b = pw.chromium.launch(channel="msedge")
     p = b.new_page()
     for k in paths:
         frames = p.evaluate(
             """async list=>Promise.all(list.map(async svg=>{const i=new Image();i.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);await i.decode();const c=document.createElement('canvas');c.width=c.height=100;c.getContext('2d').drawImage(i,0,0);return c.toDataURL().split(',')[1]}))""",
-            [frame(k, i / 60) for i in range(60)],
+            [frame(k, i / FRAMES) for i in range(FRAMES)],
         )
         data = b"".join(map(base64.b64decode, frames))
         subprocess.run(
@@ -50,7 +53,7 @@ with sync_playwright() as pw:
                 "-f",
                 "image2pipe",
                 "-framerate",
-                "30",
+                str(FPS),
                 "-i",
                 "-",
                 "-c:v",
@@ -60,7 +63,7 @@ with sync_playwright() as pw:
                 "-auto-alt-ref",
                 "0",
                 "-crf",
-                "23",
+                "38",
                 "-b:v",
                 "0",
                 "-an",
@@ -69,6 +72,9 @@ with sync_playwright() as pw:
             input=data,
             check=True,
         )
+        size = (ROOT / (k + ".webm")).stat().st_size
+        if size > 30_000:
+            raise ValueError(f"{k}.webm exceeds the Solik upload budget ({size} bytes)")
         (ROOT / (k + ".png")).write_bytes(base64.b64decode(frames[0]))
     p.set_viewport_size({"width": 670, "height": 330})
     p.set_content(

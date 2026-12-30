@@ -78,6 +78,13 @@ async def emoji_check(message: Message, bot: Bot, manager: int, username: str):
         if icons.checked
         else "Не удалось проверить ID",
     ]
+    if icons.SILVER:
+        lines += [
+            f"Silver · {len(icons.SILVER)} из {len(icons.SYMBOLS)}",
+            f"https://t.me/addemoji/SolikSilver_by_{username}",
+        ]
+    else:
+        lines.append("Silver не загружен. Повторить подключение — /silverpack.")
     if icons.source != "белый набор Солика":
         lines.append("Для белых иконок отправь /whitepack.")
     if icons.IDS["star"] not in icons.unavailable:
@@ -122,8 +129,15 @@ async def emoji_check(message: Message, bot: Bot, manager: int, username: str):
 async def silverpack(message: Message, bot: Bot, manager: int, username: str):
     if message.chat.type == "private" and message.from_user.id == manager:
         try:
-            await message.answer(await icons.silver(bot, username, manager))
-        except (TelegramAPIError, ValueError) as exc:
+            if not icons.enabled():
+                return await message.answer(
+                    "Эмодзи отключены. Укажи SOLIK_PREMIUM=1 и перезапусти бота."
+                )
+            url = await icons.silver(bot, username, manager)
+            await message.answer(
+                "Silver подключён. Открой новое меню через /start\n" + url
+            )
+        except (TelegramAPIError, ValueError, OSError) as exc:
             await message.answer(str(exc)[:240])
 
 
@@ -462,6 +476,22 @@ dp.include_router(forms.router)
 dp.include_router(router)
 
 
+async def startup_silver(bot, username):
+    if not icons.enabled():
+        return
+    owner = manager_id() if username.lower() == "solikstarsbot" else None
+    try:
+        url = await asyncio.wait_for(icons.silver(bot, username, owner), timeout=35)
+        print(f"Silver ready · {url}", flush=True)
+    except (TelegramAPIError, ValueError, OSError, asyncio.TimeoutError) as exc:
+        reason = (
+            exc.message[:120]
+            if isinstance(exc, TelegramAPIError)
+            else type(exc).__name__
+        )
+        print(f"Silver unavailable · {reason} · /silverpack", flush=True)
+
+
 async def main():
     from aiogram.utils.token import TokenValidationError, validate_token
 
@@ -489,10 +519,7 @@ async def main():
                 await asyncio.wait_for(icons.refresh(bot, profile.username), timeout=7)
             except asyncio.TimeoutError:
                 print("Emoji check timed out", flush=True)
-            try:
-                await asyncio.wait_for(icons.silver(bot, profile.username), timeout=5)
-            except (TelegramAPIError, ValueError, asyncio.TimeoutError):
-                pass
+            await startup_silver(bot, profile.username)
         releases = asyncio.create_task(club.worker(bot, net.db, manager_id()))
         referee = asyncio.create_task(contest_bot.worker(bot, net.db, manager_id()))
         payout = asyncio.create_task(rewards.worker(bot, net))

@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -161,6 +162,8 @@ def enabled():
 
 
 def rich(name, fallback):
+    if enabled() and name in SILVER:
+        return f'<tg-emoji emoji-id="{SILVER[name]}">{fallback}</tg-emoji>'
     if not enabled() or IDS[name] in unavailable:
         return fallback
     return f'<tg-emoji emoji-id="{IDS[name]}">{fallback}</tg-emoji>'
@@ -260,7 +263,15 @@ def coin():
     )
 
 
+_silver_lock = asyncio.Lock()
+
+
 async def silver(bot, username, owner=None):
+    async with _silver_lock:
+        return await _load_silver(bot, username, owner)
+
+
+async def _load_silver(bot, username, owner):
     from aiogram.types import InputSticker, FSInputFile
     from aiogram.exceptions import TelegramBadRequest
 
@@ -277,24 +288,38 @@ async def silver(bot, username, owner=None):
             )
         ):
             raise
+        # Upload individually so the create request only contains Telegram file IDs.
+        stickers = []
+        for symbol, emoji in SYMBOLS.items():
+            path = ROOT / "silver" / (symbol + ".webm")
+            if not 0 < path.stat().st_size <= 30_000:
+                raise ValueError(f"Пересобери {path.name} через build_silver.py.")
+            upload = await bot.upload_sticker_file(
+                user_id=owner, sticker=FSInputFile(path), sticker_format="video"
+            )
+            stickers.append(
+                InputSticker(sticker=upload.file_id, format="video", emoji_list=[emoji])
+            )
         await bot.create_new_sticker_set(
             user_id=owner,
             name=name,
             title="Солик · Серебро",
             sticker_type="custom_emoji",
-            stickers=[
-                InputSticker(
-                    sticker=FSInputFile(ROOT / "silver" / (k + ".webm")),
-                    format="video",
-                    emoji_list=[e],
-                )
-                for k, e in SYMBOLS.items()
-            ],
+            stickers=stickers,
         )
         pack = await bot.get_sticker_set(name)
     if len(pack.stickers) != len(SYMBOLS) or not all(
         i.custom_emoji_id for i in pack.stickers
     ):
         raise ValueError("Проверь состав набора.")
-    SILVER.update(zip(SYMBOLS, (i.custom_emoji_id for i in pack.stickers)))
+    # Telegram may omit the optional emoji field on custom stickers.
+    by_emoji = {
+        (i.emoji or "").replace("\ufe0f", ""): i.custom_emoji_id for i in pack.stickers
+    }
+    if set(by_emoji) == set(SYMBOLS.values()):
+        SILVER.update({symbol: by_emoji[emoji] for symbol, emoji in SYMBOLS.items()})
+    elif "" in by_emoji:
+        SILVER.update(zip(SYMBOLS, (i.custom_emoji_id for i in pack.stickers)))
+    else:
+        raise ValueError("Эмодзи набора Silver не совпадают с меню.")
     return "https://t.me/addemoji/" + name

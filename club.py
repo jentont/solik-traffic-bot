@@ -10,7 +10,7 @@ from aiogram import Router, F
 from aiogram.filters import Command
 from aiogram.types import InlineKeyboardMarkup, LabeledPrice
 from aiogram.exceptions import TelegramAPIError
-from icons import premium_button
+from icons import premium_button, coin
 from operations import MSK, stamp
 
 router = Router()
@@ -456,6 +456,10 @@ async def daily(db, u, bot, username):
     return bonus
 
 
+def silver_text(text):
+    return re.sub(r"(?<=\d) S\b", " " + coin(), text)
+
+
 def with_home(rows):
     return kb(rows + [[premium_button(text="В меню", callback_data="menu:home")]])
 
@@ -498,7 +502,7 @@ async def search(message, net):
         text, rows = await market(mode, [days, "0", batch_id, query])
     else:
         text, rows = gifts(net.db, u, "sale" if mode == "sale" else "results", query)
-    await show_card(message, "solik", text, with_home(rows), "HTML")
+    await show_card(message, "solik", silver_text(text), with_home(rows), "HTML")
 
 
 @router.callback_query(F.data.startswith("club:"), F.message.chat.type == "private")
@@ -608,7 +612,9 @@ async def click(call, net, bot, username, manager):
         if a in ("earn", "daily", "mine", "buy", "rent"):
             rows.append([key("Бесплатные NFT", "list")])
         await call.answer()
-        await show_card(call.message, "solik", text, with_home(rows), "HTML", edit=True)
+        await show_card(
+            call.message, "solik", silver_text(text), with_home(rows), "HTML", edit=True
+        )
     except (TelegramAPIError, aiohttp.ClientError, TimeoutError, KeyError):
         await call.answer("Сервис временно недоступен", show_alert=True)
     except ValueError as exc:
