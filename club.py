@@ -227,7 +227,7 @@ def catalog(db, u, offset=0):
         groups[name.casefold()][3] += 1
         free += not state
     text = (
-        f"<b>Бесплатные NFT</b> · {points(balance(db, u))} S\n"
+        f"<b>Бесплатные NFT</b>\nТвой баланс · {points(balance(db, u))} S\n"
         f"24 часа за {points(PRICE)} S · без оплаты деньгами\n\n"
     )
     if free:
@@ -407,6 +407,7 @@ def lot(db, u, item, source="group"):
 @router.message(
     F.chat.type == "private",
     Command(
+        "import",
         "nftsync",
         "nftopen",
         "nftreturn",
@@ -461,9 +462,21 @@ async def commands(message, command, net, manager, username, bot):
             )
         if u != manager:
             return
-        if cmd == "nftsync":
+        if cmd in ("import", "nftsync"):
             n = await leased.sync(db)
-            return await message.answer(f"Найдено аренд · {n}\n" + leased.report(db))
+            free = [row for row in inventory(db) if not row[3]]
+            names = sum(row[1].startswith("@") for row in free)
+            text = (f"Marketapp · распознано аренд {n}\n"
+                    f"В каталоге свободно · подарков {len(free)-names}, юзернеймов {names}\n")
+            if not n:
+                text += "Проверь, что ключ Marketapp в «Подключениях» создан для кошелька с арендой.\n"
+            entries = db.execute("SELECT COUNT(*) FROM sol_points WHERE uid=?", (u,)).fetchone()[0]
+            text += f"Твой баланс · {points(balance(db,u))} S · операций {entries}\n\n"
+            rows = [[premium_button(text="Подключения",callback_data="menu:connections")]]
+            if n:
+                rows.insert(0,[key("Подключить профиль возврата","link:0")])
+                rows.insert(1,[stock.button("Открыть все подходящие подарки",":open")])
+            return await message.answer((text+leased.report(db))[:4050],reply_markup=with_home(rows))
         if cmd == "nftopen" and args.lower()=="all":
             await leased.sync(db)
             return await message.answer(await leased.open_all(db,u))
@@ -660,6 +673,8 @@ async def click(call, net, bot, username, manager):
                     db.execute("DELETE FROM sol_alerts WHERE uid=?", (u,))
         if a in ("watch", "list"):
             text, rows = catalog(db, u, int(v[0]) if a == "list" and v else 0)
+            if u == manager:
+                rows.insert(0,[stock.button("Проверить мои аренды",":sync")])
         elif a=="offline":
             raise ValueError("Веб-каталог ещё не подключён.")
         elif a == "rental":

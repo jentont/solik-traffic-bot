@@ -224,13 +224,22 @@ def report(db):
     ) in db.execute("""SELECT p.id,p.slug,p.sale,l.expires,l.available
         FROM sol_leases l JOIN sol_pool p ON p.id=l.item WHERE expires>unixepoch() ORDER BY p.id"""):
         left = max(0, (end - int(time.time()) - BUFFER) // DAY)
-        state = (
-            "недоступен"
-            if not available or not left
-            else "скрыт"
-            if sale < 0
-            else "в каталоге"
-        )
+        row = lease(db, i)
+        job = db.execute("SELECT state FROM sol_jobs WHERE item=? AND state IN ('pending','active','verify','sold')",(i,)).fetchone()
+        if job:
+            state = {"pending":"в резерве","active":"занят","verify":"проверка возврата","sold":"продан"}[job[0]]
+        elif not available:
+            state = "нет в ответе или разрешена продажа"
+        elif not row[2]:
+            state = "платный заказ"
+        elif not left:
+            state = "осталось меньше суток с запасом"
+        elif not eligible(row):
+            state = "нужна синхронизация"
+        elif sale < 0:
+            state = "скрыт · /nftopen " + str(i)
+        else:
+            state = "в каталоге"
         lines.append(f"{i} · {slug} · {stamp(end)} · до {left} сут. · {state}")
     return "\n".join(lines)[:4000]
 
