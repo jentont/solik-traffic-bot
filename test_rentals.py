@@ -128,9 +128,9 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
             (30, "other", False),
         ]:
             _, rows = rentals.listing("names", batch, days, query=term)
-            self.assertEqual(bool(rows[0][0].url), shown)
+            self.assertEqual(rows[0][0].callback_data=="club:offline", shown)
             if shown:
-                self.assertEqual(rows[0][0].url, rows[0][1].url)
+                self.assertFalse(any(b.url for b in flat(rows)))
 
     def test_callbacks_and_paging(self):
         for kind in rentals.CATEGORIES:

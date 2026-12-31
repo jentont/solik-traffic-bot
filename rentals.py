@@ -1,4 +1,4 @@
-"""Read-only rental offers. Only the provider can complete a paid rental."""
+"""Rental offers and search for the Solik catalogue."""
 
 import asyncio
 from collections import OrderedDict
@@ -30,9 +30,11 @@ def key(label, data, primary=False):
 
 
 def rental():
+    import rent_app
     return (
-        "<b>Аренда NFT</b>\n\nВыбери подарок или юзернейм для профиля. Условия и цену покажет Marketapp.\n\nДля аренды за S открой «Бесплатные NFT».",
+        "<b>Аренда NFT</b>\n\nВыбери подарок или юзернейм для профиля. Аренда за Stars от 5 дней. Итоговая цена с комиссиями появится до оплаты.\n\nДля аренды за S открой «Бесплатные NFT».",
         [
+            *([[rent_app.button()]] if rent_app.origin() else []),
             [key("NFT-подарки", "market"), key("Юзернеймы", "names")],
             [key("Бесплатные NFT", "list")],
         ],
@@ -145,6 +147,7 @@ async def fetch(kind, token, batch_id):
 
 
 def listing(kind, batch, days=0, page=0, batch_id="", query=""):
+    import rent_app
     batch_id = batch_id or kind
     selected = [
         o
@@ -160,12 +163,16 @@ def listing(kind, batch, days=0, page=0, batch_id="", query=""):
     if not selected:
         text += "\nВ этой подборке нет подходящих лотов."
     else:
-        text += "\nНажми на лот для оформления на площадке."
+        text += "\nСтавки площадки без комиссий. Итог и оплата — в веб-каталоге от 5 дней."
     rows = []
     for o in selected[page * SIZE : (page + 1) * SIZE]:
-        url = f"https://marketapp.org/nft/{o.address}/"
+        url = rent_app.origin()+"/rent/?lot="+o.address
         labels = [o.name, o.terms] if len(o.name) <= 14 else [o.name + " · " + o.terms]
-        rows.append([InlineKeyboardButton(text=label, url=url) for label in labels])
+        if rent_app.origin():
+            from aiogram.types import WebAppInfo
+            rows.append([InlineKeyboardButton(text=label,web_app=WebAppInfo(url=url)) for label in labels])
+        else:
+            rows.append([key(label,"offline") for label in labels])
 
     def target(n, source=batch_id, duration=days):
         return f"{kind}:{duration}:{n}:{source}:{query}"

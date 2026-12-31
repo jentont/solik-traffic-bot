@@ -14,17 +14,19 @@ PROMPT = "Ключ Marketapp · только для владельца"
 
 def setup(db):
     db.executescript("""
+    CREATE TABLE IF NOT EXISTS send_keys(slot TEXT PRIMARY KEY,salt BLOB,value BLOB);
+    CREATE TABLE IF NOT EXISTS secret_target(uid INTEGER PRIMARY KEY,msg INTEGER,slot TEXT);
     CREATE TABLE IF NOT EXISTS sol_secret(id INTEGER PRIMARY KEY CHECK(id=1),salt BLOB NOT NULL,value BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS sol_prompt(uid INTEGER PRIMARY KEY,msg INTEGER,deadline INTEGER);
     """)
 
 
-def cipher(salt):
+def cipher(salt, purpose=b"solik/marketapp/v1"):
     master = os.getenv("SOLIK_VAULT_KEY") or os.getenv("TRAFFIC_TOKEN", "")
     if len(master) < 32:
         raise ValueError("Ключ шифрования недоступен. Проверь SOLIK_VAULT_KEY.")
     derived = HKDF(
-        algorithm=hashes.SHA256(), length=32, salt=salt, info=b"solik/marketapp/v1"
+        algorithm=hashes.SHA256(), length=32, salt=salt, info=purpose
     ).derive(master.encode())
     return Fernet(base64.urlsafe_b64encode(derived))
 
@@ -92,13 +94,14 @@ async def store(db, uid, owner, value):
     return len(records)
 
 
-async def prompt(message, db, uid, owner):
+async def prompt(message, db, uid, owner, slot="market"):
     if message.chat.type != "private" or uid != owner or message.chat.id != uid:
         raise ValueError("Нет доступа.")
+    label={"main":"@send · основной","backup":"@send · резервный","market":"Marketapp"}[slot]
+    source="с https://marketapp.org/api-token" if slot=="market" else "из Crypto Pay"
     sent = await message.answer(
-        PROMPT
-        + "\n\nОтветь на это сообщение API-токеном с https://marketapp.org/api-token в течение 3 минут. "
-        "Бот удалит ответ перед проверкой. Telegram получит текст сообщения. Если не хочешь передавать ключ в чат, используй MARKETAPP_TOKEN на сервере. "
+        f"Ключ {label} · только для владельца\n\nОтветь на это сообщение API-токеном {source} в течение 3 минут. "
+        "Бот удалит ответ перед проверкой. Telegram получит текст сообщения. Если не хочешь передавать ключ в чат, используй переменные окружения на сервере. "
         "Не отправляй сид-фразу или коды. Отмена — /cancel.",
         reply_markup=ForceReply(input_field_placeholder="API-токен Marketapp"),
         protect_content=True,
@@ -109,6 +112,7 @@ async def prompt(message, db, uid, owner):
             "INSERT OR REPLACE INTO sol_prompt VALUES(?,?,unixepoch()+180)",
             (uid, sent.message_id),
         )
+        db.execute("INSERT OR REPLACE INTO secret_target VALUES(?,?,?)",(uid,sent.message_id,slot))
 
 
 async def protect_input(handler, event, data):
@@ -123,11 +127,11 @@ async def protect_input(handler, event, data):
     db = data["net"].db
     uid = event.from_user.id
     row = db.execute(
-        "SELECT msg,deadline>=unixepoch() FROM sol_prompt WHERE uid=?", (uid,)
+        "SELECT msg,deadline>=unixepoch(),slot FROM sol_prompt LEFT JOIN secret_target USING(uid,msg) WHERE uid=?", (uid,)
     ).fetchone()
     reply = event.reply_to_message
     matches = bool(row and reply and reply.message_id == row[0])
-    old = bool(reply and (reply.text or "").startswith(PROMPT))
+    old = bool(reply and (reply.text or "").startswith((PROMPT,"Ключ @send ·")))
     if event.text.startswith("/") and not matches and not old:
         if row:
             with db:
@@ -150,11 +154,11 @@ async def protect_input(handler, event, data):
     try:
         if not await event.delete():
             return await event.answer(
-                "Не удалось удалить ответ. Удали его вручную и замени ключ в Marketapp."
+                "Не удалось удалить ответ. Удали его вручную и замени ключ у провайдера."
             )
     except TelegramAPIError:
         return await event.answer(
-            "Не удалось удалить ответ. Удали его вручную и замени ключ в Marketapp."
+            "Не удалось удалить ответ. Удали его вручную и замени ключ у провайдера."
         )
     if event.text == "/cancel":
         return await event.answer("Ввод ключа отменён.")
@@ -162,6 +166,13 @@ async def protect_input(handler, event, data):
         return await event.answer(
             "Ключ не сохранён. Начни заново и отправь прямой ответ на запрос бота."
         )
+    if row[2] in ("main","backup"):
+        import connections
+        try:
+            await connections.save_key(db,uid,data["manager"],row[2],event.text.strip())
+        except Exception:
+            return await event.answer("Ключ не изменён. Проверь API-токен Crypto Pay и настройки шифрования.")
+        return await event.answer("Ключ @send проверен и зашифрован. Выбери его в разделе «Подключения → @send».")
     try:
         count = await store(db, uid, data["manager"], event.text.strip())
     except Exception:

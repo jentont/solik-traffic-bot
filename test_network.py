@@ -193,12 +193,12 @@ class Pilot(unittest.TestCase):
         self.assertEqual(partners.resolve(db, "30"), (30, 0))
         self.assertRaises(ValueError, partners.grant, db, 3, 1, 20)
         partners.grant(db, 1, 1, 20, 1)
-        self.assertIn("Блок партнёра", str(menu("home", self.n, 20, "demo", 1)))
+        self.assertIn("Личный кабинет", str(menu("home", self.n, 20, "demo", 1)))
         self.assertNotIn("chat2", menu("mytraffic", self.n, 20, "demo", 1)[0])
         partners.remember(db, 20, "changed")
         self.assertRaises(ValueError, partners.resolve, db, "@test_user")
         partners.revoke(db, 1, 1, 20)
-        self.assertNotIn("Блок партнёра", str(menu("home", self.n, 20, "demo", 1)))
+        self.assertNotIn("Личный кабинет", str(menu("home", self.n, 20, "demo", 1)))
         self.assertIn("закрыт", menu("myslots", self.n, 20, "demo", 1)[0])
 
     def test_rotation_300(self):

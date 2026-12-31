@@ -377,7 +377,12 @@ async def screen(db, bid, user, main, manager, username, action, states, content
             )
         ]
         return "\n".join(lines) or "Заявок пока нет.", []
+    if action=="club:offline":
+        return "Веб-каталог ещё не подключён.",[]
     if action == "club:rental":
+        import rent_app
+        if rent_app.origin():
+            return "Платная аренда NFT · от 5 дней",[[Button(text="Каталог Солика",url=f"https://t.me/{username}?start=rent")]]
         return "Платная аренда NFT · Marketapp", [
             [btn("Подарки", "club:market"), btn("Юзернеймы", "club:names")]
         ]

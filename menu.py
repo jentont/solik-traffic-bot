@@ -109,11 +109,10 @@ def menu(page, net, uid, username, owner=0, name="друг"):
                 )
             ],
             [key("Создать своего бота", "mirrors")],
-            [key("Услуги", "services"), key("Партнёрам", "partner")],
+            [key("Услуги", "services")],
         ]
         if partners.active(db, uid):
-            rows[-1] = [key("Услуги", "services")]
-            rows.append([key("Блок партнёра", "cabinet")])
+            rows.append([key("Личный кабинет", "cabinet")])
         if scouts.active(db, uid):
             rows.append([key("Поиск партнёров", "scout")])
         if staff(db, uid, owner):
@@ -187,20 +186,12 @@ def menu(page, net, uid, username, owner=0, name="друг"):
     elif page == "scout":
         text, rows = scouts.desk(db, uid, key)
     elif page == "partner":
-        text = (
-            "<b>Пригласи Солика в свой чат</b>\n\n"
-            "Согласуем игру, разместим её в расписании и напомним подписчикам за 10 минут. "
-            "После игры ты увидишь, сколько людей вступило и осталось.\n\n"
-            "<blockquote><b>Первая неделя бесплатно</b>\nДобавь бота администратором и отправь /connect в группе. "
-            "Передай ID чата команде и оставь заявку.</blockquote>\n"
-            "Отчёт в личке — <code>/stats ID_группы</code>"
-        )
-        rows = [
-            [link("Добавить в группу", username + "?startgroup=true")],
-            [key("Заявка на неделю", "pick_week")],
-            [key("Поиск партнёров", "scout")],
-            [key("Расписание", "events")],
-        ]
+        if uid==owner:
+            text,rows=hq.screen("partners",db,uid,owner,key)
+        elif partners.active(db,uid):
+            text,rows=partners.cabinet(db,uid,"cabinet",key)
+        else:
+            text="Доступ закрыт."
     elif page == "rules":
         text = (
             "Конкурсы Солика\n\n"
@@ -295,9 +286,7 @@ def menu(page, net, uid, username, owner=0, name="друг"):
             [club.key("Бесплатные NFT", "list")],
             [club.key("Заработать S", "earn"), club.key("Мои NFT", "mine")],
             [club.key("Premium", "premium"), key("Купить звёзды", "stars")],
-            [key("Раздачи", "events"), key("Мои призы", "prizes")],
             [key("Подарки", "gifts"), club.key("Выкуп за S", "sale")],
-            [key("Провести игру в чате", "partner")],
             [key("Мои заявки", "orders"), key("Поддержка", "helpdesk")],
         ]
         name = os.getenv("TRAFFIC_EMOJI", "").lstrip("@")
@@ -312,6 +301,8 @@ def menu(page, net, uid, username, owner=0, name="друг"):
 async def navigate(call: CallbackQuery, net, username, bot, manager):
     page = call.data[5:]
     uid = call.from_user.id
+    if page in ("pick_week","buy_week") or (page=="partner" and uid!=manager and not partners.active(net.db,uid)):
+        return await call.answer("Доступ закрыт.",show_alert=True)
     partners.remember(net.db, uid, call.from_user.username)
     if not page.startswith("st:") and not (
         checkout.sandbox() and (page == "balance" or page.startswith("sim:"))
@@ -348,14 +339,18 @@ async def navigate(call: CallbackQuery, net, username, bot, manager):
                 page = "leads"
         except (ValueError, OverflowError, IndexError) as exc:
             return await call.answer(str(exc)[:160], show_alert=True)
-    if page in ("marketkey", "marketsync"):
+    if page in ("sendkey:main","sendkey:backup","marketopen","marketkey","marketsync"):
         if uid != manager or call.message.chat.id != uid:
             return await call.answer("Нет доступа", show_alert=True)
         await call.answer()
+        if page.startswith("sendkey:"):
+            return await market_vault.prompt(call.message,net.db,uid,manager,page.split(":")[1])
         if page == "marketkey":
             return await market_vault.prompt(call.message, net.db, uid, manager)
         try:
             await leased.sync(net.db)
+            if page=="marketopen":
+                return await call.message.answer(await leased.open_all(net.db,uid))
         except ValueError:
             return await call.message.answer(
                 "Не удалось обновить аренды. Проверь подключение Marketapp."

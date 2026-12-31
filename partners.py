@@ -91,7 +91,7 @@ def cabinet(db, uid, page, key):
             "SELECT count(*) FROM managed JOIN chats ON chat=id WHERE uid=? AND active",
             (uid,),
         ).fetchone()[0]
-        text = f"<b>Блок партнёра</b>\n\nПодключено чатов · {n}\n"
+        text = f"<b>Личный кабинет</b>\n\nПодключено чатов · {n}\n"
         text += (
             "Здесь видны только ваши игры и результаты."
             if n
@@ -101,9 +101,10 @@ def cabinet(db, uid, page, key):
             [key("Ваше расписание", "myslots")],
             [key("Статистика переходов", "mytraffic")],
         ]
-        rows.extend(
-            [[key("Поддержка", "helpdesk")], [key("Как подключить чат", "partner")]]
-        )
+        rows.append([key("Поддержка","helpdesk")])
+        for chat,name in db.execute("SELECT id,name FROM managed JOIN chats ON chat=id WHERE uid=? AND active ORDER BY id LIMIT 10",(uid,)):
+            text+="\n"+("@"+name if name else str(chat))
+
         return text, rows
     if tab == "myslots":
         text = "<b>Ваше расписание · МСК</b>"

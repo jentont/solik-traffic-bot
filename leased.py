@@ -20,6 +20,7 @@ _next_connect = 0
 
 def setup(db):
     db.executescript("""
+    CREATE TABLE IF NOT EXISTS sol_paid_nft(address TEXT PRIMARY KEY,until INTEGER);
     CREATE TABLE IF NOT EXISTS sol_leases(
       item INTEGER PRIMARY KEY, address TEXT UNIQUE NOT NULL, expires INTEGER NOT NULL,
       available INTEGER NOT NULL, checked INTEGER NOT NULL);
@@ -158,7 +159,7 @@ def apply_snapshot(db, records):
 
 def lease(db, item):
     return db.execute(
-        "SELECT address,expires,available,checked FROM sol_leases WHERE item=?", (item,)
+        "SELECT address,expires,available AND NOT EXISTS(SELECT 1 FROM sol_paid_nft p WHERE p.address=sol_leases.address AND p.until>unixepoch()),checked FROM sol_leases WHERE item=?", (item,)
     ).fetchone()
 
 
@@ -177,11 +178,28 @@ def enable(db, ids):
             db.execute("UPDATE sol_pool SET sale=0 WHERE id=?", (i,))
 
 
+async def open_all(db,uid):
+    items=db.execute("""SELECT p.id,p.slug FROM sol_leases l JOIN sol_pool p ON p.id=l.item
+        WHERE sale<0 AND NOT EXISTS(SELECT 1 FROM sol_jobs WHERE item=p.id AND state IN ('pending','active','verify','sold'))""").fetchall()
+    ids=[i for i,name in items if name.startswith("@") and eligible(lease(db,i))]
+    gifts=[i for i,name in items if not name.startswith("@") and eligible(lease(db,i))]
+    note=""
+    if gifts:
+        try:
+            await require_account(db,uid)
+            ids.extend(gifts)
+        except ValueError:
+            note="\nДля подарков подтверди /nftreturn и повтори /nftopen all."
+    enable(db,ids)
+    return f"Добавлено в «Бесплатные NFT» · {len(ids)}. Публикация не снимает NFT с профиля."+note
+
+
 def report(db):
     lines = [
         "Marketapp · время МСК",
         "/nftreturn — подключить профиль для возврата подарков",
-        "/nftopen 1 2 3 — открыть выбранные лоты за S",
+        "/nftopen all — открыть доступные за S",
+        "/nftopen 1 2 3 — открыть выбранные",
         "/nftremove ID — скрыть лот",
         "",
     ]

@@ -30,7 +30,7 @@ function searchRows(mode,duration,value){
  const results=new Map()
  for(const n of [0,1]) for(const row of club['club:'+mode+':'+duration+':'+n+':'+mode+':'][1]){
   const [name,target]=row[0]
-  if(target==='club:external'&&clean(name).includes(q)) results.set(name,row)
+  if(['club:external','club:offline'].includes(target)&&clean(name).includes(q)) results.set(name,row)
  }
  return [...results.values()]
 }
@@ -40,7 +40,7 @@ if(id.startsWith('club:watch:')){watching=Number(id.split(':')[2]);id='club:list
 if(id==='club:list')id+=watching
 if(['club:names','club:market'].includes(id))id+=':0:0:'+id.slice(5)+':'
 
-if(['marketkey','marketsync'].includes(id)){alert('Демо · ввод ключей и синхронизация отключены');return}
+if(['marketkey','marketsync','marketopen','sendkey:main','sendkey:backup'].includes(id)){alert('Демо · ввод ключей и синхронизация отключены');return}
 if(id.startsWith('connect:')){alert('Демо · проверка токенов доступна только в боте');return}
 if(['on','off'].includes(id)){enabled=Number(id==='on');id='home'}
 let [text,art,rows]=pages[''+user+enabled+id]||['Демонстрация перехода в Telegram','solik',[[['В меню','home']]]];

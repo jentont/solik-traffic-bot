@@ -25,6 +25,7 @@ from aiogram.types import InlineKeyboardMarkup, Message
 from network import Network
 from storage import manager_id, database_path, setup_team
 import mirrors
+import rent_app
 from menu import router, menu, destination, banner
 import games
 import scouts
@@ -233,6 +234,9 @@ async def handle(
                     message, banner(page), text, kb, "HTML" if page == "home" else None
                 )
                 return
+            if cmd=="start" and args=="rent":
+                text,rows=club.rental()
+                return await message.answer(text,reply_markup=club.with_home(rows),parse_mode="HTML")
             if cmd == "start" and args == "premium":
                 text, rows = club.premium()
                 return await message.answer(text, reply_markup=club.with_home(rows))
@@ -474,6 +478,7 @@ async def helpdesk(
     await message.answer("Ответ отправлен.")
 
 
+dp.include_router(rent_app.router)
 dp.include_router(mirrors.router)
 dp.include_router(club.router)
 dp.include_router(scouts.router)
@@ -530,6 +535,7 @@ async def main():
             except asyncio.TimeoutError:
                 print("Emoji check timed out", flush=True)
             await startup_silver(bot, profile.username)
+        portal=await rent_app.start(net,bot,manager_id())
         shops = asyncio.create_task(
             mirrors.worker(bot, net.db, manager_id(), profile.username)
         )
@@ -562,6 +568,10 @@ async def main():
                 shops,
                 return_exceptions=True,
             )
+            if portal:
+                await portal.cleanup()
+            if hasattr(net,"rentdb"):
+                net.rentdb.close()
             net.db.close()
 
 

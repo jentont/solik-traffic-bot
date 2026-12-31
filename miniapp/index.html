@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Солик · Аренда NFT</title>
+<link rel="stylesheet" href="app.css">
+<script src="https://telegram.org/js/telegram-web-app.js?59"></script>
+<script defer src="app.js"></script>
+</head>
+<body>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg"><defs>
+<symbol id="bag" viewBox="0 0 24 24"><path d="M5 8h14l2 13H3zM8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+<symbol id="glass" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+<symbol id="sort" viewBox="0 0 24 24"><path d="M4 6h16M6 12h12m-9 6h6"/></symbol>
+<symbol id="heart" viewBox="0 0 24 24"><path d="M12 21 3 12C-2 4 8 0 12 7c4-7 14-3 9 5z"/></symbol>
+<symbol id="tiles" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
+</defs></svg>
+<main>
+<header><div class="brand"><img src="solik-portrait.png" alt=""><div class="logo-t"><b>SOLIK</b><i>Stars & Gifts</i></div></div><span id="mode">NFT RENT</span></header>
+<h1>Аренда NFT</h1>
+<div class="filters"><label><svg><use href="#glass"/></svg><input id="query" type="search" placeholder="Название или номер" aria-label="Поиск"></label>
+<button id="sorter" aria-label="Сортировка"><svg><use href="#sort"/></svg></button></div>
+<div id="chips"></div>
+<div class="sub"><strong id="summary"></strong><small id="sortname">Сначала дешевле</small></div>
+<section id="cards"></section><p id="empty" role="status"></p><button id="more" hidden>Ещё лоты</button>
+</main>
+<nav class="tabbar">
+<button class="on"><svg viewBox="0 0 24 24"><path d="M3 9h18v4H3zM5 13v8h14v-8M12 9v12M12 9C-1 9 8-4 12 9c4-13 13 0 0 0Z"/></svg><b>Подарки</b></button>
+<button><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0 10 10 0 1 0-5 8"/></svg><b>Ники</b></button>
+<button><svg><use href="#heart"/></svg><b>Избранное</b></button>
+<button><svg><use href="#bag"/></svg><b>Аренды</b></button></nav>
+<dialog id="sheet"><button id="close" aria-label="Закрыть">×</button><div id="cover"></div>
+<h2 id="title"></h2><p id="range"></p>
+<div id="step"><button id="minus">−</button><label><input id="days" type="number" inputmode="numeric" aria-label="Срок аренды"> дн.</label><button id="plus">+</button></div>
+<div id="quick"></div><div class="total">Итого <b id="total"></b></div>
+<p id="detail" role="status"></p><button id="buy">Проверить цену</button></dialog>
+</body></html>

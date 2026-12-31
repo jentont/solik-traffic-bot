@@ -25,6 +25,7 @@ function draw(s){
  el('login').hidden=s.auth
  el('shop').hidden=!s.auth||!el('keybox').hidden
  if(!s.auth)return
+ el('rentlink').hidden=!s.rent
  el('rocket').hidden=!s.rocket
  el('linked').textContent=s.linked?'Telegram ID · '+s.linked:'Связывай только свой аккаунт. В боте будет виден баланс сайта.'
  el('pairbox').hidden=!!s.linked;el('unpair').hidden=!s.linked

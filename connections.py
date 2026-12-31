@@ -60,13 +60,34 @@ async def probe(token):
         return False
 
 
+def send_token(db,slot):
+    row=db.execute("SELECT salt,value FROM send_keys WHERE slot=?",(slot,)).fetchone()
+    if not row:
+        return os.getenv(SLOTS[slot],"").strip()
+    try:
+        return market_vault.cipher(row[0],("solik/send/"+slot).encode()).decrypt(row[1]).decode("ascii")
+    except (market_vault.InvalidToken,ValueError,TypeError):
+        raise ValueError("Ключ не читается. Введи его заново.") from None
+
+
+async def save_key(db,uid,owner,slot,value):
+    if uid!=owner or slot not in SLOTS or not re.fullmatch(r"[!-~]{12,2048}",value):
+        raise ValueError("Проверь доступ и формат.")
+    salt=os.urandom(16)
+    sealed=market_vault.cipher(salt,("solik/send/"+slot).encode()).encrypt(value.encode())
+    if not await probe(value):
+        raise ValueError("Проверка Crypto Pay не пройдена.")
+    with db:
+        db.execute("INSERT OR REPLACE INTO send_keys VALUES(?,?,?)",(slot,salt,sealed))
+
+
 async def select_slot(db, uid, owner, slot):
     if uid != owner or slot not in (*SLOTS, "off"):
         raise ValueError("Нет доступа")
     if slot != "off":
-        token = os.getenv(SLOTS[slot], "").strip()
+        token = send_token(db,slot)
         if not token:
-            raise ValueError(f"Укажи {SLOTS[slot]} на BotHost и перезапусти бота.")
+            raise ValueError("Сначала добавь ключ кнопкой ниже.")
         if not await probe(token):
             raise ValueError(
                 "Не удалось проверить токен через Crypto Pay. Выбор сохранён без изменений."
@@ -78,7 +99,8 @@ async def select_slot(db, uid, owner, slot):
 def screen(section, db, key):
     slot, address = settings(db)
     selected = {"main": "основной", "backup": "резервный", "off": "отключён"}[slot]
-    if slot in SLOTS and not os.getenv(SLOTS[slot], "").strip():
+    saved={r[0] for r in db.execute("SELECT slot FROM send_keys")}
+    if slot in SLOTS and slot not in saved and not os.getenv(SLOTS[slot], "").strip():
         selected += " (токен отсутствует)"
     short = address[:6] + "…" + address[-6:] if address else "адрес не задан"
     back = [key("К подключениям", "connections")]
@@ -97,12 +119,13 @@ def screen(section, db, key):
                     )
                 ],
                 [key("Обновить аренды", "marketsync")],
+                [key("Открыть доступные за S","marketopen")],
                 back,
             ],
         )
     if section == "connections":
         return (
-            f"<b>Подключения</b>\n\n@send · {selected}\nTonkeeper · {short}\n\nПроверка настроек без списаний. Приём платежей и автовыдача выключены.",
+            f"<b>Подключения</b>\n\n@send · {selected}\nTonkeeper · {short}\n\nПроверка настроек без списаний. Автовыдача настраивается на сервере.",
             [
                 [
                     key("Ключ Marketapp", "marketcfg").model_copy(
@@ -113,10 +136,14 @@ def screen(section, db, key):
                 [key("Секретная фраза", "seedhelp")],
             ],
         )
-    if section == "sendcfg":
+    if section=="sendcfg":
+        def status(k):
+            return "зашифрован" if k in saved else "из окружения" if os.getenv(SLOTS[k]) else "нет ключа"
         return (
-            f"<b>@send · Crypto Pay</b>\n\nВыбран · {selected}\n\nНа BotHost добавь <code>SEND_TOKEN</code> или <code>SEND_TOKEN_BACKUP</code> и перезапусти бота. Не присылай ключ в чат.\n\nВыбери токен для проверки через getMe. Выбор изменится только при успехе.",
+            f"<b>@send · Crypto Pay</b>\n\nВыбран · {selected}\nОсновной · {status('main')}\nРезервный · {status('backup')}\n\nДобавь ключ, затем выбери его. Проверка через getMe без списаний.",
             [
+                [key("Ключ · основной","sendkey:main")],
+                [key("Ключ · резервный","sendkey:backup")],
                 [key("Основной", "connect:main"), key("Резервный", "connect:backup")],
                 [key("Отключить @send", "connect:off")],
                 back,

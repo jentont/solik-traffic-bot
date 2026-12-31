@@ -24,8 +24,7 @@ with sync_playwright() as p:
         "В штаб",
         "Аудитория за неделю",
         "В меню",
-        "Партнёрам",
-        "Расписание",
+        "Раздачи",
     ]:
         t.wait_for_function(
             "Array.from(document.images).every(i=>i.naturalWidth>0)", timeout=1800

@@ -128,6 +128,7 @@ def create(db, provider, origin, demo=False):
                         auth=True,
                         demo=demo,
                         balance=fmt(balance),
+                        rent=os.getenv("RENT_ORIGIN", "").rstrip("/") == origin,
                         rocket=demo or bool(os.getenv("XROCKET_TOKEN")),
                         linked=(
                             db.execute(
@@ -237,6 +238,21 @@ def create(db, provider, origin, demo=False):
 
     async def page(req):
         file = req.path.strip("/") or "index.html"
+        if file == "index.html":
+            import html
+
+            tag = os.environ.get("ANTILOPAY_TAG", "").strip()
+            meta = (
+                f'<meta name="apay-tag" content="{html.escape(tag, quote=True)}"/>'
+                if tag and not demo
+                else ""
+            )
+            page_html = (
+                (ROOT / file)
+                .read_text(encoding="utf-8")
+                .replace("<!-- project-verification -->", meta)
+            )
+            return web.Response(text=page_html, content_type="text/html")
         return web.FileResponse(
             ROOT / file if file != "solik.png" else ROOT.parent / file
         )

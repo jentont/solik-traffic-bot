@@ -183,7 +183,7 @@ def inventory(db):
         SELECT p.id,slug,sale,state,until FROM sol_pool p
         LEFT JOIN sol_jobs j ON j.item=p.id AND state IN ('pending','active','verify','sold')
         LEFT JOIN sol_leases l ON l.item=p.id
-        WHERE sale>=0 AND (state IS NULL OR state!='sold')
+        WHERE sale>=0 AND NOT EXISTS(SELECT 1 FROM sol_paid_nft x WHERE x.address=l.address AND x.until>unixepoch()) AND (state IS NULL OR state!='sold')
         AND (l.item IS NULL OR (l.available=1 AND l.expires>=unixepoch()+86520 AND l.checked>=unixepoch()-1800))
         ORDER BY state IS NOT NULL, slug COLLATE NOCASE
     """).fetchall()
@@ -462,6 +462,9 @@ async def commands(message, command, net, manager, username, bot):
         if cmd == "nftsync":
             n = await leased.sync(db)
             return await message.answer(f"Найдено аренд · {n}\n" + leased.report(db))
+        if cmd == "nftopen" and args.lower()=="all":
+            await leased.sync(db)
+            return await message.answer(await leased.open_all(db,u))
         if cmd == "nftopen":
             ids = list(map(int, args.split()))
             if not ids:
@@ -645,6 +648,8 @@ async def click(call, net, bot, username, manager):
                 )
         if a in ("watch", "list"):
             text, rows = catalog(db, u, int(v[0]) if a == "list" and v else 0)
+        elif a=="offline":
+            raise ValueError("Веб-каталог ещё не подключён.")
         elif a == "rental":
             text, rows = rental()
         elif a == "find":
