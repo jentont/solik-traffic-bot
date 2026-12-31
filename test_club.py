@@ -12,9 +12,9 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         self.n = Network(":memory:")
         self.d = self.n.db
         self.addCleanup(self.d.close)
-        ref = club.register(self.d, 1)
-        for i in [2, 3, 2, 3]:
-            club.register(self.d, i, "friend_" + ref, True)
+        for i in [1,2,3]:
+            club.register(self.d, i)
+        self.d.execute("INSERT INTO sol_points(ref,uid,delta) VALUES('game:test',1,2000)")
         with self.d:
             self.d.execute("INSERT INTO sol_pool VALUES(1,'Cat-1',30000)")
             self.d.execute("UPDATE sol_people SET watch=1 WHERE uid=3")

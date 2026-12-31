@@ -105,7 +105,7 @@ def template(db):
     writer.writerow(["chat", "word", "prize_s", "hint"])
     for (chat,) in db.execute("""WITH upcoming AS (
         SELECT s.chat,row_number() OVER(PARTITION BY s.chat ORDER BY start) pos,start
-        FROM slots s JOIN planned ON slot=s.id WHERE start>unixepoch() AND state='waiting')
+        FROM slots s WHERE start>unixepoch() AND NOT EXISTS(SELECT 1 FROM planned WHERE slot=s.id))
         SELECT chat FROM upcoming u WHERE pos>(SELECT count(*) FROM games WHERE chat=u.chat AND deadline IS NULL)
         ORDER BY start"""):
         writer.writerow([chat, "", "", ""])
@@ -171,24 +171,14 @@ async def manage(message, command, bot, net, manager):
             output = io.StringIO()
             writer = csv.writer(output, delimiter=";")
             writer.writerow(["slot", "chat", "MSK", "status"])
-            for sid, chat, at, state in db.execute(
-                """SELECT slot,chat,start,state FROM slots JOIN planned ON id=slot WHERE start>=unixepoch()-604800 ORDER BY start"""
+            for sid, chat, at in db.execute(
+                """SELECT id,chat,start FROM slots WHERE start>=unixepoch()-604800 AND NOT EXISTS(SELECT 1 FROM planned WHERE slot=slots.id) ORDER BY start"""
             ):
-                status = {
-                    "sent": "Запущена",
-                    "sending": "Проверить отправку",
-                    "check": "Проверить отправку",
-                }.get(state)
-                if not status:
-                    import time
-
-                    status = (
-                        "Пропущена" if at < time.time() - 60 else readiness(db, sid)
-                    )
+                status = readiness(db, sid)
                 writer.writerow([sid, chat, stamp(at), status])
             return await message.answer_document(
                 BufferedInputFile(
-                    output.getvalue().encode("utf-8-sig"), filename="rotation.csv"
+                    output.getvalue().encode("utf-8-sig"), filename="schedule.csv"
                 )
             )
         if command.command == "template":

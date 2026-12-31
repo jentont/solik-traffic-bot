@@ -55,21 +55,9 @@ def balance(db, u):
     ).fetchone()[0]
 
 
-def register(db, u, ref="", fresh=False):
+def register(db, u):
     with db:
-        if (
-            db.execute(
-                "INSERT OR IGNORE INTO sol_people(uid,invite) VALUES(?,?)",
-                (u, secrets.token_urlsafe(12)),
-            ).rowcount
-            and fresh
-            and ref.startswith("friend_")
-        ):
-            db.execute(
-                "INSERT OR IGNORE INTO sol_points(ref,uid,delta) SELECT ?,uid,1000 FROM sol_people WHERE invite=? AND uid!=?",
-                (f"friend:{u}", ref[7:], u),
-            )
-    return db.execute("SELECT invite FROM sol_people WHERE uid=?", (u,)).fetchone()[0]
+        db.execute("INSERT OR IGNORE INTO sol_people(uid) VALUES(?)", (u,))
 
 
 def book(db, u, item, kind, amount, *, return_owner=None):
@@ -337,7 +325,7 @@ def gifts(db, u, mode, term="", offset=0):
     return text, rows
 
 
-def lot(db, u, item, source="group"):
+def lot(db, u, item, source="group", *, owner=None):
     r = next((x for x in inventory(db) if x[0] == item), None)
     if not r or r[3]:
         raise ValueError("Подарок уже недоступен. Обнови каталог.")
@@ -347,6 +335,13 @@ def lot(db, u, item, source="group"):
             raise ValueError("Арендованный NFT нельзя купить.")
         handle = slug.startswith("@")
         rate = leased.NAME_PRICE if handle else PRICE
+        if not handle and owner == u:
+            return (
+                f'<b>{title(slug)}</b> · <a href="https://t.me/nft/{slug}">Посмотреть подарок</a>\n\n'
+                "Это профиль возврата. Сюда бот возвращает подарок через 24 часа. "
+                "Чтобы проверить выдачу, открой бота с другого Telegram-аккаунта. S не списаны.",
+                [[key("К списку", f"group:{item}")]],
+            )
         details = (
             "Подключи Fragment, назначь имя своему профилю и нажми «Проверить назначение». После проверки начнутся сутки. Снятие имени проверяет владелец."
             if handle
@@ -663,7 +658,7 @@ async def fragment_reply(message,net,manager):
 async def click(call, net, bot, username, manager):
     db = net.db
     u = call.from_user.id
-    invite = register(db, u)
+    register(db, u)
     _, a, *v = call.data.split(":")
     rows = []
     try:
@@ -677,7 +672,14 @@ async def click(call, net, bot, username, manager):
         if a in ("watch", "list"):
             text, rows = catalog(db, u, int(v[0]) if a == "list" and v else 0)
             if u == manager:
-                rows.insert(0,[stock.button("Проверить мои аренды",":sync")])
+                ready,total = db.execute("""SELECT count(a.emoji),count(*) FROM sol_pool p
+                    JOIN sol_leases l ON l.item=p.id LEFT JOIN sol_art a ON a.slug=p.slug
+                    WHERE p.sale=0 AND l.available AND l.expires>unixepoch() AND p.slug NOT LIKE '@%'""").fetchone()
+                if total:
+                    text += f"\n\nЭмодзи подарков · {ready}/{total}"
+                    if ready < total:
+                        rows.append([key("Обновить иконки",f"list:{v[0] if a=='list' and v else 0}")])
+                rows.append([stock.button("Проверить мои аренды",":sync")])
         elif a=="offline":
             raise ValueError("Веб-каталог ещё не подключён.")
         elif a == "rental":
@@ -705,6 +707,11 @@ async def click(call, net, bot, username, manager):
             text, rows = gifts(
                 db, u, a, v[0] if v else "", int(v[1]) if len(v) > 1 else 0
             )
+            if a == "handles" and u == manager:
+                status = leased.report(db, handles_only=True)
+                if status:
+                    text += "\n\n<b>Владельцу · статусы Marketapp</b>\n" + "\n".join(status.splitlines()[:5])
+                rows.append([stock.button("Проверить мои аренды",":sync")])
         elif a == "fragment":
             await fragment_link.prompt(db,call.message,u,int(v[0]))
             return await call.answer()
@@ -737,7 +744,7 @@ async def click(call, net, bot, username, manager):
                     if a == "daily"
                     else ""
                 )
-                + f"Баланс · {points(balance(db, u))} S\n\nПобеждай в играх · сумма S указана в каждом раунде.\n\nНовый друг · 1 000 S за первый запуск по ссылке\nhttps://t.me/{username}?start=friend_{invite}\n\nДобавь @{username} в био и забирай бонус раз в день по Москве. Без NFT · 10 S, с 1–4 видимыми NFT · 25 S, с 5 и больше · 50 S.\n\nВидео о Солике · /tiktok ссылка\nСумму определяет владелец после проверки.\n\nПривязка профиля сайта · /pair"
+                + f"Баланс · {points(balance(db, u))} S\n\nПобеждай в играх · сумма S указана в каждом раунде.\n\nДобавь @{username} в био и забирай бонус раз в день по Москве. Без NFT · 10 S, с 1–4 видимыми NFT · 25 S, с 5 и больше · 50 S.\n\nВидео о Солике · /tiktok ссылка\nСумму определяет владелец после проверки.\n\nПривязка профиля сайта · /pair"
             )
             rows = [
                 [premium_button(text="Игры за S", callback_data="menu:events")],
@@ -758,7 +765,7 @@ async def click(call, net, bot, username, manager):
                 lot(db, u, item)
             text, rows = await leased.connect(db, u, item, a == "linked")
         elif a == "lot":
-            text, rows = lot(db, u, int(v[0]), v[1] if len(v) > 1 else "group")
+            text, rows = lot(db, u, int(v[0]), v[1] if len(v) > 1 else "group", owner=manager)
         elif a in ("rent", "buy"):
             item = int(v[0])
             if leased.lease(db, item):
@@ -900,7 +907,7 @@ async def reserve_lease(db, bot, owner, uid, item, kind, cost):
     if slug.startswith("@"):
         raise ValueError("Открой карточку и подключи Fragment.")
     if uid == owner:
-        raise ValueError("Выбери профиль, отличный от профиля возврата.")
+        raise ValueError("Это профиль возврата. Для аренды открой бота с другого Telegram-аккаунта. S не списаны.")
     await leased.require_account(db, uid)
     try:
         await leased.require_account(db, owner)

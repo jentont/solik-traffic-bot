@@ -2,7 +2,7 @@ import asyncio
 import unittest
 from unittest.mock import AsyncMock, patch
 from types import SimpleNamespace as Obj
-import games, rewards, rotation, partners
+import games, rewards
 from menu import menu
 from network import Network
 
@@ -68,8 +68,7 @@ class Prizes(unittest.IsolatedAsyncioTestCase):
     def test_file(self):
         for i in range(1, 301):
             self.n.connect(-i, f"example{i}")
-            partners.grant(self.db, 1, 1, 40, -i)
-        rotation.commit(self.db, 1, 1, rotation.digest(rotation.plan(self.db)))
+            self.db.execute("INSERT INTO slots(chat,start,title) VALUES(?,unixepoch()+3600,'Game')",(-i,))
         data = rewards.template(self.db).decode("utf-8-sig").splitlines()
         self.assertEqual(len(data), 301)
         lines = [data[0]] + [

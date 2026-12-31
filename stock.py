@@ -306,8 +306,32 @@ async def publish(db, owner):
     return opened
 
 
-async def worker(bot, db, owner):
+async def artwork(bot, db, owner):
     import gift_art
+    from aiogram.exceptions import TelegramRetryAfter
+
+    while True:
+        try:
+            changed = await gift_art.process(bot, db, owner)
+            delay = 2 if changed else 10
+        except TelegramRetryAfter as exc:
+            delay = exc.retry_after + 1
+        except Exception as exc:
+            logging.warning("Gift emoji: %s", type(exc).__name__)
+            delay = 10
+        await asyncio.sleep(delay)
+
+
+async def worker(bot, db, owner):
+    task = asyncio.create_task(artwork(bot, db, owner))
+    try:
+        await watch_stock(bot, db, owner)
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+async def watch_stock(bot, db, owner):
 
     while True:
         try:
@@ -318,10 +342,6 @@ async def worker(bot, db, owner):
                 )
         except Exception as exc:
             logging.warning("Stock sync: %s", type(exc).__name__)
-        try:
-            await gift_art.process(bot, db, owner)
-        except Exception as exc:
-            logging.warning("Gift emoji: %s", type(exc).__name__)
         await asyncio.sleep(25)
 
 

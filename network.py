@@ -1,8 +1,6 @@
-import mirrors
-import scouts
+import audience
 import club
 import finance
-import partners
 import games, operations
 import secrets
 import sqlite3
@@ -15,11 +13,18 @@ class Network:
         self.db.row_factory = sqlite3.Row
         games.setup(self.db)
         operations.setup(self.db)
-        partners.setup(self.db)
-        scouts.setup(self.db)
+        # Keep historical expenses and exclude old automatic slots after upgrades.
+        self.db.executescript("""
+        CREATE TABLE IF NOT EXISTS planned(slot INTEGER PRIMARY KEY,state TEXT);
+        CREATE INDEX IF NOT EXISTS by_start ON slots(start);
+        CREATE TABLE IF NOT EXISTS scout_credits(
+            id INTEGER PRIMARY KEY, lead INTEGER UNIQUE NOT NULL, chat INTEGER UNIQUE NOT NULL,
+            uid INTEGER, month TEXT, rate INTEGER, amount INTEGER CHECK(amount>=0),
+            payment INTEGER, created INTEGER DEFAULT(unixepoch()));
+        """)
         club.setup(self.db)
         games.setup_points(self.db)
-        mirrors.setup(self.db)
+        audience.setup(self.db)
         finance.setup(self.db)
         self.db.executescript("""
         CREATE TABLE IF NOT EXISTS chats(id INTEGER PRIMARY KEY, name TEXT, active INTEGER);
@@ -37,8 +42,6 @@ class Network:
 
     def pause(self, chat):
         with self.db:
-            self.db.execute("DELETE FROM autochat WHERE chat=?", (chat,))
-            self.db.execute("DELETE FROM managed WHERE chat=?", (chat,))
             self.db.execute("DELETE FROM slots WHERE chat=?", (chat,))
             self.db.execute(
                 "UPDATE games SET deadline=0 WHERE chat=? AND winner IS NULL", (chat,)

@@ -1,11 +1,9 @@
 import games
 import contests
-import payroll
 import finance
 from operations import readiness
 import rewards
 import connections
-import rotation
 import time
 from html import escape
 from operations import staff, stamp, schedule
@@ -13,17 +11,10 @@ from icons import rich, premium_button
 
 PAGES = (
     connections.PAGES
-    | payroll.PAGES
     | finance.PAGES
     | {
         "panel",
         "contesthelp",
-        "leads",
-        "recruit",
-        "partners",
-        "newpartner",
-        "unpartner",
-        "rotation",
         "budget",
         "queue",
         "staff",
@@ -41,15 +32,8 @@ PAGES = (
 )
 OWNER = set(finance.FORMS) | (
     connections.PAGES
-    | payroll.PAGES
     | finance.PAGES
     | {
-        "leads",
-        "recruit",
-        "partners",
-        "newpartner",
-        "unpartner",
-        "rotation",
         "budget",
         "queue",
         "staff",
@@ -78,16 +62,6 @@ HELP = {
         k: (title, "/entry " + example, "")
         for k, (title, example) in finance.FORMS.items()
     },
-    "rates": (
-        "Ставки за чаты",
-        "/rates 100 5 150 10 200",
-        "Начальная ставка, второй порог и ставка, третий порог и ставка",
-    ),
-    "newpartner": (
-        "Добавить партнёра",
-        "/partner @username или ID [ID_чата]",
-        "Например, @winter_demo -1001234567890. Группа необязательна. Повторное добавление привяжет ещё один чат.",
-    ),
     "newstaff": (
         "Добавить помощника",
         "/team ID",
@@ -96,7 +70,7 @@ HELP = {
     "newslot": (
         "Запланировать раздачу",
         "/slot ID_чата ГГГГ-ММ-ДД ЧЧ:ММ название",
-        "На ближайшие семь дней по Москве. Согласуйте время с партнёром. Подписчики получат напоминание за 10 минут. Саму игру запускает администратор группы.",
+        "На ближайшие семь дней по Москве. Подписчики получат напоминание за 10 минут. Саму игру запускает администратор группы.",
     ),
     "newcampaign": (
         "Создать анонс",
@@ -135,13 +109,6 @@ def screen(page, db, uid, owner, key):
         return "Нет доступа", []
     if section in finance.PAGES:
         return finance.screen(db, section, param, key)
-    if section in payroll.PAGES:
-        text, rows = payroll.screen(db, section, param, key)
-        if section == "rates":
-            rows.insert(
-                0, [premium_button(text="Изменить ставки", callback_data="form:rates")]
-            )
-        return text, rows
     offset = int(param or "0")
     rows = []
 
@@ -161,19 +128,6 @@ def screen(page, db, uid, owner, key):
         rows = [[key("К играм", "rounds")]]
     elif section in connections.PAGES:
         text, rows = connections.screen(section, db, key)
-    elif section == "partners":
-        text = title("Партнёры") + " · " + str(count("SELECT count(*) FROM partners"))
-        data, more = items(
-            "SELECT p.uid,d.handle FROM partners p LEFT JOIN directory d ON d.uid=p.uid ORDER BY p.uid"
-        )
-        rows = [[key("Добавить партнёра", "newpartner")]]
-        for i, n in data:
-            label = "@" + n if n else str(i)
-            text += f"\n{escape(label)} · <code>{i}</code>"
-            rows.append([key("Снять доступ · " + label, f"unpartner:{i}")])
-    elif section == "unpartner":
-        text = f"Закрыть кабинет партнёра {offset} и отвязать его чаты?"
-        rows = [[key("Снять доступ", f"revoke:{offset}"), key("Назад", "partners")]]
     elif section == "budget":
         text = (
             title("Призовой фонд")
@@ -188,30 +142,6 @@ def screen(page, db, uid, owner, key):
         )
         for gid, user, price, state in data:
             text += f"\n\n№{gid} · {price} ⭐ · {rewards.labels[state]}\nПолучатель <code>{user}</code>"
-    elif section == "rotation":
-        try:
-            current = rotation.plan(db)
-            start, slots, n = current
-            text = (
-                title("Ротация на неделю")
-                + "\n/audit — отчёт по всем чатам · /template — шаблон игр"
-                + f"\n{stamp(start)[:5]} — {stamp(start + 518400)[:5]} · МСК\n\nПубличных чатов · {n}\nНовых мест · {len(slots)}\nПо одному каждому, ещё одно — лидерам по числу игроков за 7 дней (до 20% чатов)."
-            )
-            if slots:
-                text += "\n\nПервые места"
-                for chat, at, t in slots[:4]:
-                    handle = db.execute(
-                        "SELECT name FROM chats WHERE id=?", (chat,)
-                    ).fetchone()[0]
-                    text += f"\n{stamp(at)} · @{escape(handle)}"
-                text += "\n\nПосле утверждения заполните /template. Для автозапуска администратор чата должен включить /autoplay on."
-                rows = [
-                    [key("Утвердить расписание", "approve:" + rotation.digest(current))]
-                ]
-            else:
-                text += "\n\nСвободных назначений нет или неделя уже распланирована."
-        except ValueError as exc:
-            text = str(exc)
     elif section == "panel":
         slots = schedule(db)
         next_game = (
@@ -226,13 +156,14 @@ def screen(page, db, uid, owner, key):
         if uid == owner:
             pending = count("SELECT count(*) FROM requests WHERE state='ожидает'")
             text += f"Ждут ответа  <b>{pending}</b>   ·   Помощников  <b>{count('SELECT count(*) FROM staff')}</b>\n"
+            rows.append([premium_button(text="Статистика", callback_data="aud:stats"),
+                         premium_button(text="Рассылка", callback_data="aud:mail")])
             rows.append([key("Аренда NFT", "stock")])
             rows.append([key("Финансы", "finance")])
             rows.append([key("Заявки", "queue"), key("Команда", "staff")])
             rows.append(
                 [key("Призовой фонд", "budget"), key("Подключения", "connections")]
             )
-            rows.append([key("Партнёры", "partners"), key("Ротация", "rotation")])
         text += f"\n<blockquote><b>Ближайшая игра</b>\n{next_game}</blockquote>"
         rows.extend(
             [
@@ -278,52 +209,18 @@ def screen(page, db, uid, owner, key):
                 )
             ]
         )
-    elif section == "recruit":
-        text = (
-            title("Поиск партнёров")
-            + "\n/hire ID или @username — дать доступ\n/fire ID или @username — снять доступ\n\nСотрудники предлагают чаты через /lead. У них нет прав помощника."
-        )
-        rows = [
-            [key("Предложенные чаты", "leads")],
-            [key("Заработок и выплаты", "payroll")],
-        ]
-        data, more = items(
-            "SELECT s.uid,d.handle,s.status FROM scouts s LEFT JOIN directory d ON d.uid=s.uid WHERE s.status!='закрыт' ORDER BY s.status='на рассмотрении' DESC,s.uid"
-        )
-        for i, name, state in data:
-            text += f"\n\n{escape('@' + name if name else str(i))} · {state}\n<code>{'/hire' if state == 'на рассмотрении' else '/fire'} {i}</code>"
-    elif section == "leads":
-        text = (
-            title("Чаты на проверке")
-            + "\nСначала подключи чат через /partner. После подтверждения сотрудник получит начисление."
-        )
-        data, more = items(
-            "SELECT id,uid,handle,contact FROM leads WHERE status='ожидает' ORDER BY id"
-        )
-        for i, u, h, contact in data:
-            text += f"\n\n№{i} · @{h} · контакт @{contact}\nСотрудник {u}"
-            rows.append(
-                [
-                    key(f"Принять №{i}", f"confirmlead:{i}"),
-                    key(f"Отклонить №{i}", f"leadno:{i}"),
-                ]
-            )
-        if not data:
-            text += "\nНет новых чатов."
-        rows.append([key("Сотрудники", "recruit")])
     elif section == "staff":
         text = (
             title("Команда") + "\n\nПомощники управляют играми, расписанием и анонсами."
         )
         data, more = items("SELECT uid FROM staff ORDER BY uid")
         rows = [
-            [key("Поиск партнёров", "recruit")],
             [key("Добавить помощника", "newstaff")],
         ] + [[key(f"Снять права · {i}", f"remove:{i}")] for (i,) in data]
     elif section == "week":
         text = title("Расписание · МСК")
         data, more = items(
-            "SELECT slots.id,start,title,name FROM slots JOIN chats ON chat=chats.id WHERE active AND start>unixepoch() ORDER BY start"
+            "SELECT slots.id,start,title,name FROM slots JOIN chats ON chat=chats.id WHERE NOT EXISTS(SELECT 1 FROM planned WHERE slot=slots.id) AND active AND start>unixepoch() ORDER BY start"
         )
         rows = [[key("Добавить событие", "newslot")]]
         for i, at, t, n in data:
@@ -384,7 +281,7 @@ def screen(page, db, uid, owner, key):
                 state += f" · {prize} S"
             text += f"\n\n{contests.NAMES[kind]} №{i} · {state} · Игроков {n}\n<code>{chat}</code>"
     nav = []
-    if section not in ACTIONS and section != "unpartner" and offset:
+    if section not in ACTIONS and offset:
         nav.append(key("Предыдущие", f"{section}:{max(0, offset - 6)}"))
     if more:
         nav.append(key("Далее", f"{section}:{offset + 6}"))

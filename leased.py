@@ -206,7 +206,7 @@ async def open_all(db,uid):
     return f"Добавлено в «Бесплатные NFT» · {len(ids)}. Публикация не снимает NFT с профиля."+note
 
 
-def report(db):
+def report(db, *, handles_only=False):
     lines = [
         "Marketapp · время МСК",
         "/nftreturn — подключить профиль для возврата подарков",
@@ -215,6 +215,8 @@ def report(db):
         "/nftremove ID — скрыть лот",
         "",
     ]
+    if handles_only:
+        lines = []
     for (
         i,
         slug,
@@ -223,6 +225,8 @@ def report(db):
         available,
     ) in db.execute("""SELECT p.id,p.slug,p.sale,l.expires,l.available
         FROM sol_leases l JOIN sol_pool p ON p.id=l.item WHERE expires>unixepoch() ORDER BY p.id"""):
+        if handles_only and not slug.startswith("@"):
+            continue
         left = max(0, (end - int(time.time()) - BUFFER) // DAY)
         row = lease(db, i)
         job = db.execute("SELECT state FROM sol_jobs WHERE item=? AND state IN ('pending','active','verify','sold')",(i,)).fetchone()

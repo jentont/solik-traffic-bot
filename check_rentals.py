@@ -25,10 +25,7 @@ with sync_playwright() as p:
         click("Арендовать за S")
         check_width()
         click("В меню")
-        click("Создать своего бота")
-        check_width()
-        assert t.get_by_text("Создать бота в Telegram", exact=True).count() == 1
-        click("В меню")
+        assert not t.get_by_text("Создать своего бота", exact=True).count()
         click("Аренда NFT")
         check_width()
         click("Юзернеймы")

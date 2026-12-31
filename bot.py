@@ -7,8 +7,7 @@ import icons
 import market_vault
 import connections
 import rewards
-import rotation
-import partners
+import audience
 import forms
 from icons import publish
 from icons import premium_button
@@ -24,16 +23,16 @@ from aiogram.types import InlineKeyboardMarkup, Message
 
 from network import Network
 from storage import manager_id, database_path, setup_team
-import mirrors
 import rent_app
 from menu import router, menu, destination, banner
 import games
-import scouts
 import club
 import contests, contest_bot
 
 dp = Dispatcher()
 dp.message.outer_middleware(market_vault.protect_input)
+dp.message.outer_middleware(audience.observe)
+dp.callback_query.outer_middleware(audience.observe)
 dp.message.outer_middleware(contest_bot.observe)
 
 
@@ -173,6 +172,10 @@ async def track(event, net: Network):
 
 @dp.my_chat_member()
 async def membership(event, net: Network):
+    if event.chat.type == "private":
+        with net.db:
+            net.db.execute("UPDATE audience SET blocked=? WHERE uid=?", (event.new_chat_member.status == "kicked", event.chat.id))
+        return
     if event.new_chat_member.status not in ("administrator", "creator"):
         net.pause(event.chat.id)
 
@@ -180,7 +183,6 @@ async def membership(event, net: Network):
 @dp.message(
     Command(
         "start",
-        "autoplay",
         "connect",
         "pause",
         "draft",
@@ -211,14 +213,10 @@ async def handle(
     try:
         if message.chat.type == "private":
             if cmd == "start":
-                fresh = not net.db.execute(
-                    "SELECT 1 FROM directory WHERE uid=?", (uid,)
-                ).fetchone()
-                club.register(net.db, uid, args, fresh)
+                club.register(net.db, uid)
                 if args.startswith("friend_"):
                     args = ""
             checkout.clear(net.db, uid)
-            partners.remember(net.db, uid, message.from_user.username)
             if cmd in ("services", "terms") or (
                 cmd == "start" and args in ("", "prizes", "services", "terms")
             ):
@@ -264,6 +262,8 @@ async def handle(
                 )
                 return
             if cmd == "stats":
+                if uid == manager and not args:
+                    return await message.answer(audience.stats(net.db, manager))
                 group = number(args)
                 if uid != manager and (
                     await bot.get_chat_member(group, uid)
@@ -313,7 +313,7 @@ async def handle(
                     )
                 eid = net.create(number(parts[0]), number(parts[1]), parts[2])
                 await message.answer(
-                    f"Кампания №{eid}. Передайте партнёрам команду /show {eid}"
+                    f"Кампания №{eid}. Для просмотра используйте /show {eid}"
                 )
             elif cmd == "stop":
                 with net.db:
@@ -339,7 +339,7 @@ async def handle(
                 for i in range(0, len(lines), 40):
                     await message.answer("\n".join(lines[i : i + 40]))
             return
-        if cmd not in ("autoplay", "connect", "pause", "post", "play"):
+        if cmd not in ("connect", "pause", "post", "play"):
             return
         if (await bot.get_chat_member(cid, uid)).status not in (
             "creator",
@@ -352,19 +352,6 @@ async def handle(
             return
         if (await bot.get_chat_member(cid, bot.id)).status != "administrator":
             raise ValueError("Назначьте бота администратором для проверки прав.")
-        if cmd == "autoplay":
-            if args not in ("on", "off"):
-                raise ValueError("Используйте /autoplay on или /autoplay off")
-            with net.db:
-                net.db.execute(
-                    "INSERT OR IGNORE INTO autochat VALUES(?)"
-                    if args == "on"
-                    else "DELETE FROM autochat WHERE chat=?",
-                    (cid,),
-                )
-            return await message.answer(
-                "Автозапуск игр включён" if args == "on" else "Автозапуск отключён"
-            )
         if cmd == "play":
             gid = number(args)
             prompt = await message.answer(
@@ -378,8 +365,6 @@ async def handle(
             return
         if cmd == "connect":
             net.connect(cid, message.chat.username)
-            if partners.active(net.db, uid):
-                partners.grant(net.db, manager, manager, uid, cid)
             await message.answer(
                 f"Группа подключена. ID {cid}. Каждый анонс подтверждает администратор."
                 + (
@@ -395,7 +380,7 @@ async def handle(
             token = net.reserve(eid, cid)
             await message.answer(
                 event["body"]
-                + "\n\nПартнёрское событие · учитываем запуск бота по ссылке",
+                + "\n\nСобытие · учитываем запуск бота по ссылке",
                 reply_markup=button(
                     "Перейти к событию", f"https://t.me/{username}?start={token}"
                 ),
@@ -479,10 +464,9 @@ async def helpdesk(
     await message.answer("Ответ отправлен.")
 
 
+dp.include_router(audience.router)
 dp.include_router(rent_app.router)
-dp.include_router(mirrors.router)
 dp.include_router(club.router)
-dp.include_router(scouts.router)
 dp.include_router(contest_bot.router)
 dp.include_router(rewards.router)
 dp.include_router(checkout.router)
@@ -528,7 +512,6 @@ async def main():
         path = database_path(checkout.sandbox())
         print(f"База Солика · {path}", flush=True)
         net = Network(path)
-        net.can_manage_bots = bool(profile.can_manage_bots)
         setup_team(net.db)
         if icons.enabled():
             try:
@@ -537,16 +520,13 @@ async def main():
                 print("Emoji check timed out", flush=True)
             await startup_silver(bot, profile.username)
         portal=await rent_app.start(net,bot,manager_id())
-        shops = asyncio.create_task(
-            mirrors.worker(bot, net.db, manager_id(), profile.username)
-        )
+        mailing = asyncio.create_task(audience.worker(bot, net.db, manager_id()))
         import stock
         supplies = asyncio.create_task(stock.worker(bot, net.db, manager_id()))
         releases = asyncio.create_task(club.worker(bot, net.db, manager_id()))
         referee = asyncio.create_task(contest_bot.worker(bot, net.db, manager_id()))
         payout = asyncio.create_task(rewards.worker(bot, net))
         worker = asyncio.create_task(operations.reminders(bot, net))
-        launcher = asyncio.create_task(rotation.launch(bot, net))
         try:
             await dp.start_polling(
                 bot,
@@ -556,7 +536,7 @@ async def main():
                 handle_as_tasks=False,
             )
         finally:
-            shops.cancel()
+            mailing.cancel()
             for task in list(stock.tasks):
                 task.cancel()
             await asyncio.gather(*stock.tasks, *club._issuing.values(), return_exceptions=True)
@@ -565,15 +545,13 @@ async def main():
             referee.cancel()
             payout.cancel()
             worker.cancel()
-            launcher.cancel()
             await asyncio.gather(
                 worker,
-                launcher,
                 payout,
                 referee,
                 supplies,
                 releases,
-                shops,
+                mailing,
                 return_exceptions=True,
             )
             if portal:

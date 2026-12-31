@@ -1,8 +1,7 @@
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import patch, AsyncMock
 from network import Network
-import games, contests as c, contest_bot, scouts, headquarters as hq, time
-from operations import staff
+import games, contests as c, contest_bot, time
 
 
 class Games(IsolatedAsyncioTestCase):
@@ -73,18 +72,3 @@ class Games(IsolatedAsyncioTestCase):
     def test_rebus(self):
         self.start("rebus", "ёж", "🦔")
         self.assertTrue(games.guess(self.db, -1, 23, 3, 45, "ЕЖ"))
-
-    def test_scout(self):
-        scouts.assign(self.db, 1, 1, "23", True)
-        self.assertFalse(staff(self.db, 23, 1))
-        self.assertFalse(hq.allowed(self.db, 23, 1, "leads"))
-        ref = scouts.submit(self.db, 23, "@testchat @owner")
-        self.assertRaises(
-            ValueError, scouts.submit, self.db, 23, "https://t.me/TestChat @owner"
-        )
-        self.assertRaises(ValueError, scouts.submit, self.db, 23, "@active_chat @owner")
-        self.assertRaises(ValueError, scouts.review, self.db, 1, 23, ref, True)
-        scouts.review(self.db, 1, 1, ref, True)
-        self.assertRaises(ValueError, scouts.review, self.db, 1, 1, ref, False)
-        scouts.assign(self.db, 1, 1, "23", False)
-        self.assertRaises(ValueError, scouts.submit, self.db, 23, "@otherchat @owner")

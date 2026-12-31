@@ -1,16 +1,12 @@
 import os
-import tempfile
 import time
 import unittest
 from types import SimpleNamespace as NS
 from unittest.mock import patch, AsyncMock
-from pathlib import Path
 import club
 import leased
 import market_vault
-import mirrors
 from network import Network
-from storefront import ledger
 
 
 class SolikTests(unittest.IsolatedAsyncioTestCase):
@@ -42,37 +38,6 @@ class SolikTests(unittest.IsolatedAsyncioTestCase):
         leased.apply_snapshot(self.db, self.items)
         self.assertFalse(club.inventory(self.db))
         leased.enable(self.db, [1, 2, 3, 4])
-
-    async def test_creation(self):
-        from aiogram.types import ManagedBotUpdated
-
-        event = ManagedBotUpdated.model_validate(
-            {
-                "user": {"id": 77, "is_bot": False, "first_name": "Ivan"},
-                "bot": {
-                    "id": 12,
-                    "is_bot": True,
-                    "first_name": "Demo",
-                    "username": "testBot",
-                },
-            }
-        )
-        bot = NS(id=55, send_message=AsyncMock())
-        await mirrors.created(event, NS(db=self.db), bot)
-        self.assertEqual(
-            self.db.execute("SELECT owner FROM sol_mirrors WHERE bot=12").fetchone()[0],
-            77,
-        )
-        bot.send_message.assert_awaited_once()
-        key = lambda label, tab: mirrors.btn(label, tab)
-        self.assertFalse(
-            mirrors.panel(self.db, 23, "solik_demo", "mirrors", key, available=False)[1]
-        )
-        self.assertTrue(
-            mirrors.panel(self.db, 23, "solik_demo", "mirrors", key)[1][0][
-                0
-            ].url.startswith("https://t.me/newbot/solik_demo/")
-        )
 
     def test_inventory(self):
         self.stock()
@@ -175,92 +140,3 @@ class SolikTests(unittest.IsolatedAsyncioTestCase):
         other.assert_not_awaited()
         self.assertEqual(msg.delete.await_count, 2)
         self.assertNotIn(msg.text, str(msg.answer.await_args_list))
-
-    async def test_child(self):
-        mirrors.register(self.db, 12, 77, "testBot")
-        main = AsyncMock()
-        states = {}
-
-        async def open_page(action):
-            return await mirrors.screen(
-                self.db,
-                12,
-                NS(id=23, username="demo_user"),
-                main,
-                77,
-                "mainBot",
-                action,
-                states,
-            )
-
-        for action in ("club:list", "club:earn", "club:rent:1:2000", "club:handles"):
-            with self.assertRaises(ValueError):
-                await open_page(action)
-        self.assertEqual(len((await open_page("club:rental"))[1][0]), 2)
-        await open_page("me")
-        _, rows = await open_page("qty:100:@demo_user")
-        send = rows[0][0].callback_data
-        await open_page(send)
-        with self.assertRaises(ValueError):
-            await open_page(send)
-        self.assertIn("100 ⭐", (await open_page("orders"))[0])
-        main.send_message.assert_awaited_once()
-        with self.assertRaises(ValueError):
-            mirrors.change(self.db, 23, "rate:12:1:+5")
-        mirrors.change(self.db, 77, "rate:12:1:+5")
-        with self.assertRaises(ValueError):
-            mirrors.request(self.db, 12, 23, "@demo_user", 200, 1)
-        mirrors.register(self.db, 12, 90, "testBot")
-        self.assertEqual(
-            tuple(self.db.execute("SELECT owner,markup FROM sol_mirrors").fetchone()),
-            (90, 0),
-        )
-
-    async def test_mirror_price(self):
-        with (
-            patch.dict(os.environ, MARKETAPP_TOKEN="example", NETWORK_TON="0.05"),
-            patch.dict(
-                mirrors._prices, {100: (time.monotonic() + 10, ledger.nano("1.95"))}
-            ),
-        ):
-            self.assertEqual(
-                await mirrors.estimate(self.db, 100, 5),
-                (ledger.nano("2.10"), ledger.nano("2.21")),
-            )
-
-    def test_commission(self):
-        with tempfile.TemporaryDirectory() as folder:
-            os.environ["SOLIK_SHOP_DB"] = str(Path(folder) / "shop.sqlite")
-            db = ledger.open_db(os.environ["SOLIK_SHOP_DB"])
-            try:
-                mirrors.register(self.db, 12, 77, "testBot")
-                mirrors.change(self.db, 77, "rate:12:1:+5")
-
-                def offer():
-                    return ledger.quote(
-                        db, "a", "testuser", "A", 100, ledger.nano(2), 1500, "12"
-                    )
-
-                ref = offer()
-                self.assertEqual(
-                    db.execute(
-                        "SELECT charge FROM orders WHERE id=?", (ref,)
-                    ).fetchone()[0],
-                    ledger.nano("2.21"),
-                )
-                mirrors.change(self.db, 77, "rate:12:2:toggle")
-                with self.assertRaisesRegex(ValueError, "Витрина"):
-                    ledger.reserve(db, "a", ref)
-                with self.assertRaises(ValueError):
-                    offer()
-                self.assertEqual(
-                    tuple(
-                        db.execute(
-                            "SELECT owner,markup,margin FROM mirror_sales WHERE ref=?",
-                            (ref,),
-                        ).fetchone()
-                    ),
-                    (77, 5, ledger.nano("0.11")),
-                )
-            finally:
-                db.close()

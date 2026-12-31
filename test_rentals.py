@@ -41,9 +41,9 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
                 for page in ("home", "services"):
                     _, markup = menu.menu(page, self.net, 23, "solik_demo", 1, "Ваня")
                     rows = markup.inline_keyboard
-                    self.assertEqual([len(r) for r in rows[:2]], [1, 1])
-                    self.assertEqual(rows[0][0].style, "primary")
-                    self.assertEqual(rows[0][0].callback_data, "club:rental")
+                    self.assertEqual([len(r) for r in rows[:2]], [2 if page=="home" else 1, 1])
+                    self.assertEqual(rows[0][-1].style, "success" if page=="home" else "primary")
+                    self.assertEqual(rows[0][-1].callback_data, "club:rental")
                     self.assertEqual(rows[1][0].callback_data, "club:list")
                     self.assertEqual(bool(rows[1][0].icon_custom_emoji_id), mode == "1")
         _, rows = rentals.rental()

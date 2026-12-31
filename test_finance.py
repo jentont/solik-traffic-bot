@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 import tempfile
 from pathlib import Path
-import finance as f, payroll, scouts, menu
+import finance as f, menu
 from network import Network
 from storefront import ledger
 
@@ -29,12 +29,8 @@ class Report(unittest.TestCase):
         self.assertRaises(ValueError, f.void, self.db, 1, 1, 1)
 
     def test_automatic(self):
-        payroll.configure(self.db, 1, 1, "10 3 20 5 30")
-        scouts.assign(self.db, 1, 1, "7", True)
-        ref = scouts.submit(self.db, 7, "@other @admin")
         self.n.connect(-3, "other")
-        scouts.review(self.db, 1, 1, ref, True, 10)
-        payroll.settle(self.db, 1, 1, 7, 1, 10)
+        self.db.execute("INSERT INTO scout_credits(lead,chat,uid,amount,payment) VALUES(1,-3,7,10,1)")
         self.assertIn("−10 ₽", f.summary(self.db, "month", -3))
         with self.db:
             self.db.execute("INSERT INTO games(id,chat) VALUES(1,-3)")

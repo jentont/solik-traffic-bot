@@ -1,8 +1,4 @@
-from aiogram.filters import Command
-import partners
-import payroll
 import finance
-from aiogram.exceptions import TelegramAPIError
 from aiogram import Router, F
 from aiogram.types import ForceReply, InlineKeyboardMarkup
 from datetime import datetime
@@ -19,8 +15,6 @@ def submit(net, uid, owner, page, text):
     db = net.db
     if page not in HELP or not allowed(db, uid, owner, page):
         raise ValueError("Доступ закрыт")
-    if page == "rates":
-        return "Ставки сохранены.\n" + payroll.configure(db, owner, uid, text)
     if page == "newstaff":
         if not text.isdecimal() or len(text) > 16 or int(text) in (0, owner):
             raise ValueError("Проверьте ID")
@@ -77,12 +71,6 @@ async def ask(call, net, manager):
     pending[uid] = (prompt.message_id, page)
 
 
-@router.message(F.chat.type == "private", Command("partner"))
-async def partner_command(message, command, net, manager, bot):
-    if message.from_user.id == manager:
-        await process(message, net, manager, bot, "newpartner", command.args or "")
-
-
 @router.message(F.chat.type == "private", F.reply_to_message, F.text)
 async def receive(message, net, manager, bot):
     uid = message.from_user.id
@@ -96,38 +84,6 @@ async def receive(message, net, manager, bot):
 async def process(message, net, manager, bot, page, raw):
     uid = message.from_user.id
     try:
-        if page == "newpartner":
-            if uid != manager:
-                return
-            raw = raw.strip()
-            target, group = partners.resolve(net.db, raw)
-            label = str(target)
-            if raw.startswith("@"):
-                try:
-                    user = await bot.get_chat(target)
-                except TelegramAPIError:
-                    raise ValueError(
-                        "Не удалось проверить имя. Используйте числовой ID."
-                    )
-                if (user.username or "").lower() != raw.split()[0][1:].lower():
-                    raise ValueError("Имя сменилось. Уточните ID.")
-                label = f"@{user.username} · {target}"
-            return await message.answer(
-                f"Открыть кабинет для {label}?\nГруппа · {group or 'без привязки'}",
-                reply_markup=InlineKeyboardMarkup(
-                    inline_keyboard=[
-                        [
-                            premium_button(
-                                text="Добавить",
-                                callback_data=f"menu:grant:{target}:{group}",
-                            ),
-                            premium_button(
-                                text="Отмена", callback_data="menu:partners"
-                            ),
-                        ]
-                    ]
-                ),
-            )
         if page in finance.FORMS:
             result = finance.record(
                 net.db, uid, manager, page, raw.strip(), f"{uid}:{message.message_id}"

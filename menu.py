@@ -1,24 +1,19 @@
-import mirrors
-import payroll
 import finance
 import club
 import market_vault
 import leased
 from icons import coin
-import scouts
 import contests
 import checkout
 import connections
 import rewards
-import partners, rotation
 import headquarters as hq
 from cards import show_card
 
 
 def banner(page):
     if (
-        page in ("stars", "balance", "topup", "topup_help", "mirrors")
-        or page.startswith("mirror:")
+        page in ("stars", "balance", "topup", "topup_help")
         or page.startswith("st:")
     ):
         return "stars"
@@ -32,10 +27,6 @@ def banner(page):
         return page
     if page in ("events", "rules") or page.startswith("event_"):
         return "events"
-    if page.split(":")[0] in ("cabinet", "myslots", "mytraffic"):
-        return "partner"
-    if page in ("partner", "pick_week", "buy_week"):
-        return "partner"
     return "solik"
 
 
@@ -50,7 +41,6 @@ ITEMS = {
     "s500": "500 звёзд",
     "bear": "Мишка",
     "heart": "Сердце",
-    "week": "Партнёрство на неделю",
 }
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 import os
@@ -82,57 +72,34 @@ def menu(page, net, uid, username, owner=0, name="друг"):
         greeting = escape(name.rstrip())
         if not greeting.endswith(("!", "?", ".", "…")):
             greeting += "!"
-        slots = schedule(db)
-        upcoming = (
-            (stamp(slots[0]["start"]) + " МСК · " + escape(slots[0]["title"]))
-            if slots
-            else "Расписание скоро появится"
-        )
-        status = "Напоминания включены" if enabled else "Напоминания выключены"
         text = (
-            f"{rich('star', '⭐')} <b>Привет, {greeting}</b>\n"
-            "Я Солик. Помогу найти NFT для твоего профиля.\n\n"
-            f"Баланс · <b>{club.points(club.balance(db, uid))} {coin()}</b>\n\n"
-            f"<blockquote>{rich('calendar', '📅')} <b>Ближайшая раздача</b>\n{upcoming}</blockquote>\n"
-            f"{rich('bell' if enabled else 'bell_off', '🔔' if enabled else '🔕')} <i>{status}</i>"
+            f"{rich('star', '⭐')} <b>Привет, {greeting}</b>\n\n"
+            f"Твой баланс · <b>{club.points(club.balance(db, uid))} {coin()}</b>\n"
+            "Бесплатная аренда на 24 часа за S"
         )
         rows = [
-            [club.key("Аренда NFT", "rental", primary=True)],
+            [club.key("Купить NFT", "sale"), club.key("Аренда NFT", "rental")],
             [club.key("Бесплатные NFT", "list")],
-            [club.key("Заработать S", "earn"), club.key("Мои NFT", "mine")],
             [club.key("Premium", "premium"), key("Купить звёзды", "stars")],
+            [club.key("Заработать S", "earn"), club.key("Мои NFT", "mine")],
             [key("Раздачи", "events"), key("Мои призы", "prizes")],
-            [
-                key(
-                    "Отключить напоминания" if enabled else "Напоминать о раздачах",
-                    "off" if enabled else "on",
-                )
-            ],
-            [key("Создать своего бота", "mirrors")],
-            [key("Услуги", "services")],
-            [key("Правила и возвраты", "terms")],
+            [key("Поддержка", "helpdesk"), key("Инфо", "terms"), key("Профиль", "profile")],
         ]
-        if partners.active(db, uid):
-            rows.append([key("Личный кабинет", "cabinet")])
-        if scouts.active(db, uid):
-            rows.append([key("Поиск партнёров", "scout")])
+        rows = [[b.model_copy(update={"style":"success"}) for b in row] for row in rows]
+        rows[-1][0] = rows[-1][0].model_copy(update={"style":"primary"})
         if staff(db, uid, owner):
             rows.append(
                 [key("Панель владельца" if uid == owner else "Команда", "panel")]
             )
-    elif page.split(":")[0] in ("cabinet", "myslots", "mytraffic"):
-        text, rows = partners.cabinet(db, uid, page, key)
+    elif page == "profile":
+        text = f"Профиль · {name}\nБаланс · {club.points(club.balance(db, uid))} S"
+        rows = [
+            [club.key("Мои NFT","mine"), key("Мои заявки","orders")],
+            [key("Отключить напоминания" if enabled else "Напоминать о раздачах","off" if enabled else "on")],
+            [key("Услуги","services"), key("Правила и возвраты","terms")],
+        ]
     elif hq.is_panel(page):
         text, rows = hq.screen(page, db, uid, owner, key)
-    elif page == "mirrors" or page.startswith("mirror:"):
-        text, rows = mirrors.panel(
-            db,
-            uid,
-            username,
-            page,
-            key,
-            available=getattr(net, "can_manage_bots", True),
-        )
     elif page == "terms":
         text = (
             "Правила и возвраты · Солик\n\n"
@@ -202,15 +169,6 @@ def menu(page, net, uid, username, owner=0, name="друг"):
                 (uid,),
             )
         )
-    elif page == "scout":
-        text, rows = scouts.desk(db, uid, key)
-    elif page == "partner":
-        if uid==owner:
-            text,rows=hq.screen("partners",db,uid,owner,key)
-        elif partners.active(db,uid):
-            text,rows=partners.cabinet(db,uid,"cabinet",key)
-        else:
-            text="Доступ закрыт."
     elif page == "rules":
         text = (
             "Конкурсы Солика\n\n"
@@ -326,44 +284,24 @@ async def navigate(call: CallbackQuery, net, username, bot, manager):
         import stock
         await call.answer("Ищу лоты на 30 дней…" if page.startswith("stock:scan:") else None)
         return stock.launch(net.db, uid, page, call.message)
-    if page in ("pick_week","buy_week") or (page=="partner" and uid!=manager and not partners.active(net.db,uid)):
-        return await call.answer("Доступ закрыт.",show_alert=True)
-    partners.remember(net.db, uid, call.from_user.username)
+    # Retired buttons from messages sent before the menu change.
+    if page.split(":")[0] in {
+        "partner", "partners", "newpartner", "unpartner", "cabinet", "myslots", "mytraffic",
+        "mirrors", "mirror", "rate", "grant", "revoke", "rotation", "approve", "recruit",
+        "leads", "scout", "leadok", "leadno", "credit", "paid", "pick_week", "buy_week",
+        "rates", "payroll", "earnings", "settle", "receipts", "confirmlead",
+    }:
+        page = "home"
     if not page.startswith("st:") and not (
         checkout.sandbox() and (page == "balance" or page.startswith("sim:"))
     ):
         checkout.clear(net.db, uid)
-    if page.startswith("rate:"):
-        try:
-            page = mirrors.change(net.db, uid, page)
-        except (ValueError, OverflowError):
-            return await call.answer("Обнови настройки зеркала.", show_alert=True)
     if page.startswith("voidentry:"):
         try:
             finance.void(net.db, uid, manager, int(page.partition(":")[2]))
         except (ValueError, OverflowError) as exc:
             return await call.answer(str(exc)[:160], show_alert=True)
         page = "finance"
-    if page.startswith(("leadok:", "leadno:", "credit:", "paid:")):
-        try:
-            if uid != manager:
-                raise ValueError("Нет доступа")
-            action, *values = page.split(":")
-            if action == "paid":
-                target, last, amount = map(int, values)
-                payroll.settle(net.db, manager, uid, target, last, amount)
-                page = f"earnings:{target}"
-            elif action == "credit":
-                ref, amount = map(int, values)
-                scouts.review(net.db, manager, uid, ref, True, amount)
-                page = "leads"
-            elif action == "leadok":
-                page = f"confirmlead:{int(values[0])}"
-            else:
-                scouts.review(net.db, manager, uid, int(values[0]), False)
-                page = "leads"
-        except (ValueError, OverflowError, IndexError) as exc:
-            return await call.answer(str(exc)[:160], show_alert=True)
     if page in ("sendkey:main","sendkey:backup","marketopen","marketkey","marketsync"):
         if uid != manager or call.message.chat.id != uid:
             return await call.answer("Нет доступа", show_alert=True)
@@ -393,22 +331,6 @@ async def navigate(call: CallbackQuery, net, username, bot, manager):
         except ValueError:
             return await call.answer("Демонстрация недоступна", show_alert=True)
         page = "balance"
-    if page.startswith(("grant:", "revoke:", "approve:")):
-        if uid != manager:
-            return await call.answer("Нет доступа", show_alert=True)
-        try:
-            parts = page.split(":")
-            if parts[0] == "grant":
-                partners.grant(net.db, uid, manager, int(parts[1]), int(parts[2]))
-                page = "partners"
-            elif parts[0] == "revoke":
-                partners.revoke(net.db, uid, manager, int(parts[1]))
-                page = "partners"
-            else:
-                rotation.commit(net.db, uid, manager, parts[1])
-                page = "week"
-        except (ValueError, OverflowError) as exc:
-            return await call.answer(str(exc)[:180], show_alert=True)
     if page.startswith("do:"):
         try:
             _, action, num = page.split(":")
@@ -425,7 +347,7 @@ async def navigate(call: CallbackQuery, net, username, bot, manager):
                 )
             else:
                 net.db.execute("DELETE FROM alerts WHERE uid=?", (uid,))
-        page = "home"
+        page = "profile"
     if page.startswith("st:"):
         try:
             text, result = checkout.choose(net.db, uid, call.from_user.username, page)
@@ -508,9 +430,7 @@ async def navigate(call: CallbackQuery, net, username, bot, manager):
         )
     mode = (
         "HTML"
-        if banner(page) == "partner"
-        and not page.startswith(("pick_", "buy_"))
-        or page == "home"
+        if page == "home"
         or hq.is_panel(page)
         else None
     )

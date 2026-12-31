@@ -2,10 +2,7 @@ import club
 import stock
 import asyncio
 import rentals
-import partners
 import finance
-import payroll
-import scouts
 from icons import IDS
 import json
 import os
@@ -77,16 +74,13 @@ def build():
     net.connect(-3, "solik_club")
     add_slot(net.db, -2, int(time.time() + 87000), "Угадай слово · Зима")
     db = net.db
-    for i in range(1, 4):
-        partners.grant(db, 1, 1, i + 3, -i)
-        partners.remember(db, i + 3, "demo" + str(i))
     os.environ["SOLIK_DEMO"]="1"
     for i in range(3):
         db.execute(
             "INSERT INTO requests(uid,item,recipient) VALUES (?,?,?)",
             (
                 10 + i,
-                ["Партнёрство на неделю", "100 звёзд", "Мишка"][i],
+                ["Premium", "100 звёзд", "Мишка"][i],
                 ["@winter_demo", "@star_demo", "@cat_demo"][i],
             ),
         )
@@ -100,18 +94,6 @@ def build():
             if n < 11:
                 net.member(-1, 100 + n, False, int(time.time()))
     db.executemany("INSERT INTO alerts VALUES(?,0)", [(u,) for u in range(100, 224)])
-    payroll.configure(db,1,1,"100 5 150 10 200")
-    for worker, qty in [(21,6),(22,3)]:
-        partners.remember(db,worker,f"scout{worker}")
-        scouts.assign(db,1,1,str(worker),True)
-        for j in range(qty):
-            name=f"club_{worker}_{j}"
-            ref=scouts.submit(db,worker,f"@{name} @demo_admin")
-            net.connect(-1000-ref,name)
-            scouts.review(db,1,1,ref,True)
-            net.pause(-1000-ref)
-    _, due, last = payroll.totals(db,22)
-    payroll.settle(db,1,1,22,last,due)
     os.environ.pop("SOLIK_SHOP_DB",None)
     finance.record(db,1,1,"finincome","1500 реклама -1,-2 пост")
     finance.record(db,1,1,"finexpense","500 хостинг 0 сервер")
@@ -124,13 +106,13 @@ def build():
     db.execute("UPDATE games SET winner=3 WHERE prompt=41")
     db.execute("INSERT INTO games(chat,word,hint,prompt,deadline,prize_s) VALUES(-1,'бюро','Пример',42,unixepoch()+180,?)",(games.default_prize(db),))
 
-    for uid in (1, 2, 3, 4):
+    for uid in (1, 2, 3):
         for enabled in (0, 1):
             if enabled:
                 net.db.execute("INSERT INTO alerts VALUES (?,0)", (uid,))
             for page in (
                 "home",
-                "mirrors",
+                "profile",
                 "stars",
                 "topup",
                 "gifts",
@@ -141,20 +123,11 @@ def build():
                 "balance",
                 "helpdesk",
                 "terms",
-                "partner",
-                "scout",
-                "cabinet",
-                "myslots",
-                "mytraffic",
-                "unpartner:4",
-                "unpartner:5",
-                "unpartner:6",
                 "orders",
                 *hq.PAGES,
                 "finance:month","finance:prev","finance:all",
                 *(f"{section}:{period}{suffix}" for period in ("month","all","prev") for section,suffix in [("finchats",":0"),("finchats",":6"),("finshop",""),("finlog",":0"),("finvoid",":1"),("finvoid",":2"),("finvoid",":3")]),
                 *(f"finchat:{period}:{offset}:{cid}" for period in ("month","all","prev") for offset in (0,6) for cid, in db.execute("SELECT id FROM chats UNION SELECT 0")),
-                "earnings:21","earnings:22","receipts:21","receipts:22","settle:21",
                 "cancel:1",
                 "cancel:2",
                 "remove:2",
@@ -170,6 +143,10 @@ def build():
                 os.environ["SOLIK_DEMO"]="0" if page=="topup" else "1"
                 text, kb = menu(page, net, uid, "solik_demo", 1, "Ваня")
                 if page=="panel" and uid==1:
+                    import audience
+                    back = [[["В штаб","panel","dashboard"]]]
+                    pages[f"{uid}{enabled}aud:stats"]=[audience.stats(db,uid),"panel",back]
+                    pages[f"{uid}{enabled}aud:mail"]=["Рассылка · личные чаты\n\nВ Telegram ответь текстом, фото или видео и подтверди предпросмотр. Отправка в демо отключена.","panel",back]
                     copy,buttons=asyncio.run(stock.panel(db,uid,"stock"))
                     pages[f"{uid}{enabled}stock"]=[copy,"panel",[[[b.text,"panel" if b.callback_data=="menu:panel" else "demo",None,b.style] for b in row] for row in buttons]]
                 pages[f"{uid}{enabled}{page}"] = [
@@ -198,10 +175,6 @@ def build():
         .replace("ITEMS_JSON", json.dumps(ITEMS, ensure_ascii=False))
     )
     Path("preview.html").write_text(html, encoding="utf8")
-    Path("partner.html").write_text(
-        html.replace("else selectRole(3)", "else {selectRole(4);show('cabinet')}"),
-        encoding="utf8",
-    )
     Path("owner.html").write_text(
         html.replace("if(location.hash==='#owner')", "if(true)"), encoding="utf8"
     )

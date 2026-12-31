@@ -93,4 +93,4 @@ async def process(bot, db, owner):
                 "UPDATE sol_art SET emoji=? WHERE slug=?",
                 (new[0].custom_emoji_id, slug),
             )
-        return
+        return True

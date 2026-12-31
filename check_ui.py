@@ -7,10 +7,12 @@ with sync_playwright() as p:
         t = b.new_page(viewport={"width": width, "height": 830}, color_scheme=theme)
         t.goto(Path("preview.html").resolve().as_uri())
         for name in [
-            "Правила и возвраты",
+            "Инфо",
             "В меню",
+            "Профиль",
             "Напоминать о раздачах",
             "Отключить напоминания",
+            "В меню",
             "Купить звёзды",
             "Другому",
             "Далее",
@@ -38,7 +40,7 @@ with sync_playwright() as p:
             assert t.evaluate("document.body.scrollWidth") == width
             if name == "Напоминать о раздачах":
                 t.screenshot(path="buttons.png" if theme == "dark" else "light.png")
-            if name == "В меню":
+            if name == "В меню" and "Правила" in t.locator("#copy").inner_text():
                 assert "/paysupport" in t.locator("#copy").inner_text()
             if name == "Далее":
                 t.locator("input").fill("@test_friend")

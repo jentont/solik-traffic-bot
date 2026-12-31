@@ -35,9 +35,7 @@ def schedule(db):
     return db.execute(
         """SELECT slots.id,chat,start,title,name FROM slots JOIN chats ON chat=chats.id
  WHERE active AND name IS NOT NULL AND
- (NOT EXISTS(SELECT 1 FROM planned WHERE slot=slots.id) OR
- (chat IN (SELECT chat FROM autochat) AND chat IN (SELECT chat FROM managed)
- AND (SELECT count(*) FROM games WHERE games.chat=slots.chat AND deadline IS NULL)>=(SELECT count(*) FROM slots s JOIN planned p ON p.slot=s.id WHERE s.chat=slots.chat AND s.start BETWEEN unixepoch() AND slots.start)))
+ NOT EXISTS(SELECT 1 FROM planned WHERE slot=slots.id)
  AND start BETWEEN ? AND ? ORDER BY start LIMIT 8""",
         (time.time(), time.time() + 604800),
     ).fetchall()
@@ -81,32 +79,8 @@ async def reminders(bot, net):
                     continue
             except TelegramAPIError:
                 continue
-            bulk = db.execute("SELECT 1 FROM planned WHERE slot=?", (sid,)).fetchone()
-            if bulk:
-                day = (start + 10800) // 86400
-                eligible = db.execute(
-                    """SELECT id FROM slots JOIN planned ON slot=id JOIN autochat USING(chat)
-                    WHERE (start+10800)/86400=? AND chat IN (SELECT chat FROM managed)
-                    AND EXISTS(SELECT 1 FROM games WHERE games.chat=slots.chat AND (deadline IS NULL OR deadline>slots.start))
-                    ORDER BY start""",
-                    (day,),
-                ).fetchall()
-                ids = [r[0] for r in eligible]
-                if sid not in ids:
-                    continue
-                users = db.execute(
-                    "SELECT uid FROM alerts WHERE (uid+?)%?=?",
-                    (day, len(ids), ids.index(sid)),
-                ).fetchall()
-            else:
-                users = db.execute("SELECT uid FROM alerts").fetchall()
+            users = db.execute("SELECT uid FROM alerts").fetchall()
             for (uid,) in users:
-                if bulk:
-                    with db:
-                        if not db.execute(
-                            "INSERT OR IGNORE INTO daily VALUES(?,?)", (day, uid)
-                        ).rowcount:
-                            continue
                 if claim(db, sid, uid):
                     try:
                         await bot.send_message(
@@ -171,21 +145,4 @@ async def control(message, command, net, manager):
 
 
 def readiness(db, sid):
-    row = db.execute(
-        """SELECT chat,start FROM slots JOIN planned ON slot=id WHERE id=?""", (sid,)
-    ).fetchone()
-    if not row:
-        return "Ручной запуск"
-    chat, at = row
-    if not db.execute("SELECT 1 FROM managed WHERE chat=?", (chat,)).fetchone():
-        return "Нет партнёра"
-    if not db.execute("SELECT 1 FROM autochat WHERE chat=?", (chat,)).fetchone():
-        return "Нужен /autoplay on"
-    needed = db.execute(
-        "SELECT count(*) FROM slots JOIN planned ON slot=id WHERE chat=? AND start BETWEEN unixepoch() AND ?",
-        (chat, at),
-    ).fetchone()[0]
-    available = db.execute(
-        "SELECT count(*) FROM games WHERE chat=? AND deadline IS NULL", (chat,)
-    ).fetchone()[0]
-    return "Автозапуск готов" if available >= needed else "Нужен раунд с призом"
+    return "Ручной запуск"

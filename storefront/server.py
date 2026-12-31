@@ -190,7 +190,6 @@ def create(db, provider, origin, demo=False):
                     int(qty),
                     cost,
                     provider.bps,
-                    body.get("mirror", ""),
                 )
                 return web.json_response(
                     dict(

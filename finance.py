@@ -254,7 +254,7 @@ def screen(db, section, param, key):
                 key("Касса TON", f"finshop:{code}"),
             ],
             [key("Внести операцию", "finadd"), key("Журнал", f"finlog:{code}:0")],
-            [key("Заработок команды", "payroll"), key("В штаб", "panel")],
+            [key("В штаб", "panel")],
         ]
         return text, rows
     if section == "finadd":
