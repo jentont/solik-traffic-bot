@@ -320,6 +320,12 @@ def menu(page, net, uid, username, owner=0, name="друг"):
 async def navigate(call: CallbackQuery, net, username, bot, manager):
     page = call.data[5:]
     uid = call.from_user.id
+    if page == "stock" or page.startswith("stock:"):
+        if uid != manager or call.message.chat.type != "private":
+            return await call.answer("Доступ закрыт.", show_alert=True)
+        import stock
+        await call.answer("Ищу лоты на 30 дней…" if page.startswith("stock:scan:") else None)
+        return stock.launch(net.db, uid, page, call.message)
     if page in ("pick_week","buy_week") or (page=="partner" and uid!=manager and not partners.active(net.db,uid)):
         return await call.answer("Доступ закрыт.",show_alert=True)
     partners.remember(net.db, uid, call.from_user.username)

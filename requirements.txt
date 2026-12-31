@@ -2,3 +2,4 @@ tonutils==0.5.8
 aiogram==3.31.0
 python-dotenv==1.1.0
 cryptography>=44,<51
+Pillow>=11.3,<13

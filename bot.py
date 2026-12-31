@@ -540,6 +540,8 @@ async def main():
         shops = asyncio.create_task(
             mirrors.worker(bot, net.db, manager_id(), profile.username)
         )
+        import stock
+        supplies = asyncio.create_task(stock.worker(bot, net.db, manager_id()))
         releases = asyncio.create_task(club.worker(bot, net.db, manager_id()))
         referee = asyncio.create_task(contest_bot.worker(bot, net.db, manager_id()))
         payout = asyncio.create_task(rewards.worker(bot, net))
@@ -555,6 +557,10 @@ async def main():
             )
         finally:
             shops.cancel()
+            for task in list(stock.tasks):
+                task.cancel()
+            await asyncio.gather(*stock.tasks, *club._issuing.values(), return_exceptions=True)
+            supplies.cancel()
             releases.cancel()
             referee.cancel()
             payout.cancel()
@@ -565,6 +571,7 @@ async def main():
                 launcher,
                 payout,
                 referee,
+                supplies,
                 releases,
                 shops,
                 return_exceptions=True,

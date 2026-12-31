@@ -43,6 +43,8 @@ async def show_card(message, art, text, keyboard, mode=None, *, edit=False):
                 )
             media = cache.get(path) or FSInputFile(path)
             if edit and message.photo:
+                if isinstance(media, str) and message.photo[-1].file_id == media:
+                    return await message.edit_caption(caption=text, parse_mode=mode, reply_markup=keyboard)
                 sent = await message.edit_media(
                     media=InputMediaPhoto(media=media, caption=text, parse_mode=mode),
                     reply_markup=keyboard,

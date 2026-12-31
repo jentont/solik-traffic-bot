@@ -100,13 +100,25 @@ def parse_item(obj):
     )
 
 
-async def sync(db):
+_recent = {}
+
+
+async def refresh(db):
+    # Coalesce simultaneous reservations against the same wallet snapshot.
+    return await sync(db, recent=True)
+
+
+async def sync(db, recent=False):
     async with _sync_lock:
         token = market_vault.token(db)
+        if recent and time.monotonic() - _recent.get((db,token), -60) < 3:
+            return
         records = await snapshot(token)
         if token != market_vault.token(db):
             raise ValueError("Ключ изменён. Обнови каталог.")
         apply_snapshot(db, records)
+        _recent.clear()
+        _recent[db,token] = time.monotonic()
         return len(records)
 
 
@@ -238,10 +250,14 @@ def verified(response, uid):
     return True
 
 
+class Unlinked(ValueError):
+    pass
+
+
 async def require_account(db, uid):
     result = await api("tg/status/", params=customer(uid), db=db)
     if not verified(result, uid):
-        raise ValueError("Сначала подтверди привязку Telegram.")
+        raise Unlinked("Сначала подтверди привязку Telegram.")
 
 
 async def connect(db, uid, item, check=False):

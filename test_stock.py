@@ -1,0 +1,217 @@
+import time, sqlite3, unittest, asyncio
+from unittest.mock import patch, AsyncMock
+from types import SimpleNamespace
+import club, leased, stock, fragment_link
+
+
+class Lifecycle(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        db = self.db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        club.setup(db)
+        self.addr = "A" * 48
+        self.slug = "SnowMittens-29746"
+        self.now = int(time.time())
+        for uid in (11, 22):
+            club.register(db, uid)
+            with db:
+                db.execute(
+                    "INSERT INTO sol_points(ref,uid,delta) VALUES(?,?,4000)",
+                    (str(uid), uid),
+                )
+        self.offer = dict(
+            nft_name="Snow Mittens #29746",
+            nft_address=self.addr,
+            price_per_day="10000000",
+            min_duration=86400,
+            max_duration=180 * 86400,
+            is_sellable_during_rent=False,
+            discount_per_day=2,
+        )
+
+    async def test_daily_rotation(self):
+        db = self.db
+        leased.apply_snapshot(
+            db, [(self.slug, self.addr, self.now + 108 * 86400, True)]
+        )
+        bot = AsyncMock()
+        with (
+            patch("leased.sync", AsyncMock()),
+            patch("leased.require_account", AsyncMock()),
+            patch("leased.display", AsyncMock()) as display,
+        ):
+            await stock.panel(db, 77, "stock:open")
+            with db:
+                db.execute("UPDATE sol_people SET watch=1 WHERE uid=22")
+
+            async def rent(uid):
+                return await club.reserve_lease(db, bot, 77, uid, 1, "rent", 2000)
+
+            results = await asyncio.gather(rent(11), rent(22), return_exceptions=True)
+            self.assertIsInstance(results[1], ValueError)
+            self.assertEqual(club.balance(db, 22), 4000)
+            display.assert_awaited_once_with(db, self.addr, 11, self.slug)
+            self.assertAlmostEqual(
+                db.execute("SELECT until FROM sol_jobs").fetchone()[0],
+                time.time() + 86400,
+                delta=2,
+            )
+            with db:
+                db.execute("UPDATE sol_jobs SET state='verify',until=unixepoch()-1")
+            display.side_effect = ValueError()
+            await club.return_one(bot, db)
+            with self.assertRaises(ValueError):
+                await rent(22)
+            with db:
+                db.execute("UPDATE sol_returns SET retry=0")
+            display.side_effect = None
+            await club.return_one(bot, db)
+            display.assert_awaited_with(db, self.addr, 77, self.slug)
+            self.assertTrue(
+                db.execute("SELECT 1 FROM sol_alerts WHERE uid=22").fetchone()
+            )
+            self.assertIn("слетел", bot.send_message.await_args.args[1])
+            await rent(22)
+            display.assert_awaited_with(db, self.addr, 22, self.slug)
+            self.assertFalse(db.execute("SELECT 1 FROM sol_alerts").fetchone())
+            self.assertEqual(club.balance(db, 22), 2000)
+
+    async def test_cap(self):
+        for changes in (
+            dict(price_per_day="10000001"),
+            dict(discount_per_day=1),
+            dict(is_sellable_during_rent=True),
+            dict(max_duration=20 * 86400),
+        ):
+            self.assertIsNone(stock.candidate(self.offer | changes))
+        self.assertEqual(stock.candidate(self.offer), (self.slug, self.addr, 10000000))
+        msg = dict(amount="250000000", address=self.addr, payload="test")
+
+        async def api(path, *args, **kw):
+            if path == "gifts/":
+                return dict(items=[self.offer])
+            self.assertEqual(args[0]["duration"], 30 * 86400)
+            return dict(transaction=dict(messages=[msg], validUntil=self.now + 180))
+
+        with patch("leased.api", api):
+            self.assertFalse((await stock.scan(self.db, 254999999))[0])
+            self.assertEqual(len((await stock.scan(self.db, 255000000))[0]), 1)
+            msg["amount"] = "250000001"
+            self.assertFalse((await stock.scan(self.db, 300000000))[0])
+
+    async def test_publication_requires_matching_confirmation(self):
+        db = self.db
+        batch = "abcdef123456"
+        db.execute(
+            "INSERT INTO sol_stock VALUES(?,?,?,?,?,?,?,?)",
+            (
+                batch + "0",
+                77,
+                self.slug,
+                self.addr,
+                10000000,
+                self.now,
+                "ready",
+                stock.account(db),
+            ),
+        )
+        with self.assertRaises(ValueError):
+            stock.selection(db, 22, batch)
+        rows = stock.selection(db, 77, batch)
+        stock.activate(db, 77, rows)
+        with self.assertRaises(ValueError):
+            stock.activate(db, 77, rows)
+        with (
+            patch("leased.sync", AsyncMock()),
+            patch("leased.require_account", AsyncMock()),
+        ):
+            self.assertFalse(await stock.publish(db, 77))
+            leased.apply_snapshot(
+                db, [(self.slug, self.addr, self.now + stock.TERM, True)]
+            )
+            with db:
+                db.execute(
+                    "INSERT INTO sol_paid_nft VALUES(?,?)",
+                    (self.addr, self.now + stock.TERM),
+                )
+            self.assertFalse(await stock.publish(db, 77))
+            with db:
+                db.execute("DELETE FROM sol_paid_nft")
+            self.assertEqual(await stock.publish(db, 77), [self.slug])
+            self.assertFalse(await stock.publish(db, 77))
+            self.assertEqual(len(club.inventory(db)), 1)
+
+    async def test_fragment(self):
+        with self.assertRaises(ValueError):
+            fragment_link.validate("tc://?id=abc&r=bad")
+        db = self.db
+        leased.apply_snapshot(
+            db, [("@solik_test", self.addr, self.now + stock.TERM, True)]
+        )
+        leased.enable(db, [1])
+        job = club.book(db, 11, 1, "rent", 3000)
+        bot = AsyncMock()
+        bot.get_chat.return_value = SimpleNamespace(
+            username="other", active_usernames=[]
+        )
+        with self.assertRaises(ValueError):
+            await fragment_link.verify(db, bot, 11, job)
+        bot.get_chat.return_value.active_usernames = ["solik_test"]
+        with patch("leased.sync", AsyncMock()):
+            await fragment_link.verify(db, bot, 11, job)
+            with self.assertRaises(ValueError):
+                await fragment_link.verify(db, bot, 11, job)
+
+    async def test_wallet_and_replay(self):
+        from pytoniq_core import Address
+
+        db = self.db
+        wallet = "0:" + "11" * 32
+        batch = "abcdef123456"
+        db.execute("CREATE TABLE connections(id,slot,address)")
+        db.execute("INSERT INTO connections VALUES(1,1,?)", (Address(wallet).to_str(),))
+        db.execute(
+            "INSERT INTO sol_stock VALUES(?,?,?,?,?,?,?,?)",
+            (
+                batch + "0",
+                77,
+                self.slug,
+                self.addr,
+                10000000,
+                self.now,
+                "ready",
+                stock.account(db),
+            ),
+        )
+        msg = dict(amount="250000000", address=self.addr, payload="test")
+        with patch("stock.quote", AsyncMock(return_value=(msg, self.now + 180))) as get:
+            with self.assertRaises(ValueError):
+                await stock.transaction(db, 77, batch, "0:" + "22" * 32)
+            get.assert_not_awaited()
+            tx = await stock.transaction(db, 77, batch, wallet)
+            self.assertEqual(tx["messages"], [msg])
+            with self.assertRaises(ValueError):
+                await stock.transaction(db, 77, batch, wallet)
+
+    async def test_specific_emoji(self):
+        import gift_art
+
+        db = self.db
+        leased.apply_snapshot(db, [(self.slug, self.addr, self.now + stock.TERM, True)])
+        leased.enable(db, [1])
+        bot = AsyncMock()
+        bot.me.return_value.username = "demo_bot"
+        bot.upload_sticker_file.return_value = SimpleNamespace(
+            file_id="uploaded", file_unique_id="unique"
+        )
+        icon = SimpleNamespace(file_unique_id="unique", custom_emoji_id="999")
+        bot.get_sticker_set.side_effect = [
+            SimpleNamespace(stickers=[]),
+            SimpleNamespace(stickers=[icon]),
+        ]
+        with patch("gift_art.thumbnail", AsyncMock(return_value=b"data")) as image:
+            await gift_art.process(bot, db, 77)
+            await gift_art.process(bot, db, 77)
+            image.assert_awaited_once_with(self.slug)
+            bot.add_sticker_to_set.assert_awaited_once()
+        self.assertEqual(club.catalog(db, 11)[1][0][0].icon_custom_emoji_id, "999")

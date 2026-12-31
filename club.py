@@ -3,7 +3,7 @@
 import asyncio, os, re, secrets, time
 from datetime import datetime
 import aiohttp
-import leased, market_vault
+import leased, market_vault, stock, fragment_link
 from aiogram.types import ForceReply
 from cards import show_card
 from rentals import key, market, normalize, rental, CATEGORIES, DAY
@@ -21,6 +21,8 @@ PREM = {3: 1000, 6: 1500, 12: 2500}
 
 def setup(db):
     leased.setup(db)
+    stock.setup(db)
+    fragment_link.setup(db)
     market_vault.setup(db)
     db.executescript("""
  CREATE TABLE IF NOT EXISTS sol_people(uid INTEGER PRIMARY KEY,invite TEXT UNIQUE,watch INTEGER DEFAULT 0);
@@ -30,6 +32,8 @@ def setup(db):
  CREATE TABLE IF NOT EXISTS sol_jobs(id INTEGER PRIMARY KEY,uid INTEGER,item INTEGER,kind TEXT,cost INTEGER,state TEXT,until INTEGER);
  CREATE UNIQUE INDEX IF NOT EXISTS sol_lock ON sol_jobs(item) WHERE state IN ('pending','active','sold','verify');
  CREATE TABLE IF NOT EXISTS sol_alerts(job INTEGER,uid INTEGER,PRIMARY KEY(job,uid));
+ CREATE INDEX IF NOT EXISTS sol_jobs_due ON sol_jobs(state,until);
+ CREATE INDEX IF NOT EXISTS sol_jobs_person ON sol_jobs(uid,id);
  CREATE TABLE IF NOT EXISTS sol_video(id INTEGER PRIMARY KEY,uid INTEGER,url TEXT UNIQUE,award INTEGER);
  CREATE TABLE IF NOT EXISTS sol_pay(ref TEXT PRIMARY KEY,uid INTEGER,months INTEGER,price INTEGER,state TEXT,charge TEXT UNIQUE);
  """)
@@ -99,6 +103,7 @@ def book(db, u, item, kind, amount, *, return_owner=None):
         )
         if not cur.rowcount:
             raise ValueError("Этот подарок уже занят.")
+        db.execute("DELETE FROM sol_alerts WHERE job=? OR job IN (SELECT id FROM sol_jobs WHERE item=?)",(-item,item))
         db.execute(
             "INSERT INTO sol_points(ref,uid,delta) VALUES(?,?,?)",
             (f"hold:{cur.lastrowid}", u, -amount),
@@ -199,6 +204,14 @@ def pager(rows, count, offset, size, route):
         rows.append(nav)
 
 
+def gift_button(db, item, button):
+    icon = db.execute("SELECT emoji FROM sol_art a JOIN sol_pool p ON p.slug=a.slug WHERE p.id=?", (item,)).fetchone()
+    update = {"style": "success"}
+    if icon and icon[0]:
+        update["icon_custom_emoji_id"] = icon[0]
+    return button.model_copy(update=update)
+
+
 def catalog(db, u, offset=0):
     watch = db.execute("SELECT watch FROM sol_people WHERE uid=?", (u,)).fetchone()[0]
     groups = {}
@@ -217,34 +230,23 @@ def catalog(db, u, offset=0):
         f"<b>Бесплатные NFT</b> · {points(balance(db, u))} S\n"
         f"24 часа за {points(PRICE)} S · без оплаты деньгами\n\n"
     )
-    text += (
-        f"Выбери коллекцию. Свободно подарков — {free}."
-        if groups
-        else "Подарков пока нет. Включи уведомления об освобождении."
-    )
-    rows = [[key("Заработать S", "earn"), key("Купить навсегда", "sale")]]
-    rows.append([key(f"Юзернеймы · {handles} свободно · 3 000 S", "handles")])
-    buttons = [
-        key(name + (f" · {n}/{total}" if total > 1 else ""), f"group:{i}")
-        for name, i, n, total in list(groups.values())[offset : offset + 10]
-    ]
-    pair = []
-    for button in buttons:
-        if len(button.text) > 14:
-            if pair:
-                rows.append(pair)
-                pair = []
-            rows.append([button])
-        else:
-            pair.append(button)
-            if len(pair) == 2:
-                rows.append(pair)
-                pair = []
-    if pair:
-        rows.append(pair)
+    if free:
+        text += f"Свободно · {free}\nВыбери подарок и подтверди профиль Telegram. Через сутки подарок вернётся в каталог."
+    elif groups:
+        text += "Все подарки заняты. " + ("Сообщу, когда освободится подарок." if watch else "Включи уведомления, чтобы узнать об освобождении.")
+    else:
+        text += "Подарков пока нет. " + ("Уведомления включены." if watch else "Включи уведомления, чтобы узнать о поступлении.")
+    rows = []
+    for name,i,n,total in list(groups.values())[offset : offset + 10]:
+        label = name + (f" · {n}/{total}" if total > 1 else "")
+        button = key(label if n else label + " · занят", f"group:{i}")
+        rows.append([gift_button(db,i,button) if n else button])
     pager(rows, len(groups), offset, 10, "list")
+    if groups:
+        rows.append([key("Поиск по названию", "find:list")])
+    rows.append([key(f"Юзернеймы · {handles} свободно · 3 000 S", "handles")])
     rows += [
-        [key("Поиск по названию", "find:list")],
+        [key("Заработать S", "earn"), key("Купить навсегда", "sale")],
         [
             key(
                 "Отключить уведомления" if watch else "Сообщить, когда освободится",
@@ -305,10 +307,10 @@ def gifts(db, u, mode, term="", offset=0):
             suffix = f" · {points(sale)} S" if mode == "sale" else ""
             rows.append(
                 [
-                    key(
+                    gift_button(db,i,key(
                         title(slug) + suffix,
                         f"lot:{i}:" + ("sale" if mode == "sale" else "group"),
-                    )
+                    ))
                 ]
             )
     if not items and mode == "handles":
@@ -346,13 +348,13 @@ def lot(db, u, item, source="group"):
         handle = slug.startswith("@")
         rate = leased.NAME_PRICE if handle else PRICE
         details = (
-            "Владелец вручную подтверждает выдачу и снятие юзернейма. До выдачи S в резерве."
+            "Подключи Fragment, назначь имя своему профилю и нажми «Проверить назначение». После проверки начнутся сутки. Снятие имени проверяет владелец."
             if handle
-            else "Подключи свой Telegram к Marketapp. Через сутки бот запросит перенос подарка обратно владельцу."
+            else f'<a href="https://t.me/nft/{slug}">Посмотреть подарок</a>\n\n1. Подтверди Telegram в Marketapp один раз.\n2. Нажми «Арендовать». Если профиль уже подключён, начни с этого шага.\n\nПодарок появится в профиле на 24 часа. Потом он вернётся в каталог автоматически.'
         )
         rows = [] if handle else [[key("Подключить Telegram", f"link:{item}")]]
         rows.append(
-            [key(f"Арендовать · {points(rate)} S / 24 ч", f"rent:{item}:{rate}", True)]
+            [gift_button(db,item,key(f"Арендовать · {points(rate)} S / 24 ч", f"fragment:{item}" if handle else f"rent:{item}:{rate}", True))]
         )
         rows.append(
             [
@@ -633,6 +635,14 @@ async def search(message, net):
     await show_card(message, "solik", silver_text(text), with_home(rows), "HTML")
 
 
+@router.message(F.chat.type=="private", F.reply_to_message.text.startswith("Открой fragment.com со своим Telegram"), F.text)
+async def fragment_reply(message,net,manager):
+    try:
+        await fragment_link.submit(net.db,message,manager)
+    except ValueError as exc:
+        await message.answer(str(exc)[:160])
+
+
 @router.callback_query(F.data.startswith("club:"), F.message.chat.type == "private")
 async def click(call, net, bot, username, manager):
     db = net.db
@@ -646,6 +656,8 @@ async def click(call, net, bot, username, manager):
                 db.execute(
                     "UPDATE sol_people SET watch=? WHERE uid=?", (int(v[0]) == 1, u)
                 )
+                if v[0]=="0":
+                    db.execute("DELETE FROM sol_alerts WHERE uid=?", (u,))
         if a in ("watch", "list"):
             text, rows = catalog(db, u, int(v[0]) if a == "list" and v else 0)
         elif a=="offline":
@@ -675,6 +687,12 @@ async def click(call, net, bot, username, manager):
             text, rows = gifts(
                 db, u, a, v[0] if v else "", int(v[1]) if len(v) > 1 else 0
             )
+        elif a == "fragment":
+            await fragment_link.prompt(db,call.message,u,int(v[0]))
+            return await call.answer()
+        elif a == "assigned":
+            text = await fragment_link.verify(db,bot,u,int(v[0]))
+            rows = [[key("Мои NFT","mine")]]
         elif a == "mine":
             text = "Мои заявки · МСК"
             states = dict(
@@ -689,6 +707,8 @@ async def click(call, net, bot, username, manager):
                 "SELECT j.id,slug,kind,state,until FROM sol_jobs j JOIN sol_pool p ON p.id=item WHERE uid=? ORDER BY j.id DESC LIMIT 10",
                 (u,),
             ):
+                if state=="pending" and s.startswith("@"):
+                    rows.append([key(f"Проверить {s}",f"assigned:{i}")])
                 text += f"\n№{i} · {s} · {states[state]}" + (
                     " до " + stamp(end) if end else ""
                 )
@@ -724,17 +744,18 @@ async def click(call, net, bot, username, manager):
         elif a in ("rent", "buy"):
             item = int(v[0])
             if leased.lease(db, item):
-                await call.answer()
-                try:
-                    text = await reserve_lease(db, bot, manager, u, item, a, int(v[1]))
-                except ValueError as exc:
-                    text = str(exc)
-                return await call.message.answer(
-                    text,
-                    reply_markup=with_home(
-                        [[key("Мои NFT", "mine"), key("К списку", "list")]]
-                    ),
-                )
+                if db.execute("SELECT 1 FROM sol_pool WHERE id=? AND slug LIKE '@%'",(item,)).fetchone():
+                    await fragment_link.prompt(db,call.message,u,item)
+                    return await call.answer()
+                if u in _issuing:
+                    return await call.answer("Проверяю твою аренду…")
+                if len(_issuing)>=12:
+                    return await call.answer("Сейчас много заявок. Повтори через несколько секунд.",show_alert=True)
+                await call.answer("Проверяю доступность…")
+                task = asyncio.create_task(issue_card(call.message,db,bot,manager,u,item,a,int(v[1])))
+                _issuing[u]=task
+                task.add_done_callback(lambda _: _issuing.pop(u,None))
+                return
             job = book(db, u, item, a, int(v[1]))
             text = f"Заявка №{job} · ожидает выдачи. Свяжись с командой через /help. Не передавай ключи кошелька."
             try:
@@ -833,25 +854,41 @@ async def notify(bot, uid, text):
         pass
 
 
+_issuing = {}
+
+
+async def issue_card(message,db,bot,owner,uid,item,kind,cost):
+    rows = [[key("Мои NFT","mine"),key("К списку","list")]]
+    try:
+        try:
+            text = await reserve_lease(db,bot,owner,uid,item,kind,cost)
+        except leased.Unlinked:
+            text,rows = await leased.connect(db,uid,item)
+        except ValueError as exc:
+            text = str(exc)
+            if balance(db,uid)<cost:
+                rows.insert(0,[key("Заработать S","earn")])
+        await show_card(message,"solik",silver_text(text),with_home(rows),"HTML",edit=True)
+    except (ValueError, TelegramAPIError):
+        await notify(bot,uid,"Проверь «Мои NFT». Если заявки нет, повтори подключение Telegram.")
+
+
 async def reserve_lease(db, bot, owner, uid, item, kind, cost):
     if balance(db, uid) < cost:
         raise ValueError("Недостаточно S.")
     lot(db, uid, item)
-    await leased.sync(db)
+    await leased.refresh(db)
     slug = db.execute("SELECT slug FROM sol_pool WHERE id=?", (item,)).fetchone()[0]
-    handle = slug.startswith("@")
-    if not handle:
-        if uid == owner:
-            raise ValueError("Выбери профиль, отличный от профиля возврата.")
-        await leased.require_account(db, uid)
-        try:
-            await leased.require_account(db, owner)
-        except ValueError:
-            raise ValueError("Профиль возврата не готов. S не списаны.") from None
+    if slug.startswith("@"):
+        raise ValueError("Открой карточку и подключи Fragment.")
+    if uid == owner:
+        raise ValueError("Выбери профиль, отличный от профиля возврата.")
+    await leased.require_account(db, uid)
+    try:
+        await leased.require_account(db, owner)
+    except ValueError:
+        raise ValueError("Профиль возврата не готов. S не списаны.") from None
     job = book(db, uid, item, kind, cost, return_owner=owner)
-    if handle:
-        await notify(bot, owner, f"Заявка №{job} · {slug} · выдача вручную /nftadmin")
-        return f"Заявка №{job} · {slug}. В резерве 3 000 S. Свяжись с командой через /help. Сутки начнутся после выдачи."
     try:
         await leased.display(db, leased.lease(db, item)[0], uid, slug)
     except leased.Refusal:
@@ -888,7 +925,8 @@ async def return_one(bot, db):
     try:
         await leased.require_account(db, owner)
         await leased.display(db, address, owner, slug)
-        finish(db, job, "free")
+        uid, _ = finish(db, job, "free")
+        await notify(bot, uid, f"Подарок слетел · {title(slug)}. Сутки аренды закончились. Можно снова выбрать подарок в «Бесплатные NFT».")
     except ValueError:
         await notify(
             bot,
@@ -911,21 +949,23 @@ async def worker(bot, db, owner=None):
                 await leased.sync(db)
             except ValueError:
                 refresh = time.monotonic() + 120
-        await return_one(bot, db)
         with db:
             expired = db.execute(
                 "UPDATE sol_jobs SET state='verify' WHERE state='active' AND until<=unixepoch() RETURNING id"
             ).fetchall()
-            db.execute(
-                "DELETE FROM sol_alerts WHERE uid NOT IN (SELECT uid FROM sol_people WHERE watch=1) OR job IN (SELECT id FROM sol_jobs WHERE item IN (SELECT item FROM sol_jobs WHERE state IN ('pending','active','verify','sold') UNION SELECT id FROM sol_pool WHERE sale<0))"
-            )
-            row = db.execute(
-                "SELECT a.job,a.uid,p.id,slug FROM sol_alerts a JOIN sol_jobs j ON j.id=a.job JOIN sol_pool p ON p.id=j.item LIMIT 1"
-            ).fetchone()
+        await return_one(bot, db)
+        with db:
+            row = db.execute("""SELECT a.job,a.uid,p.id,slug FROM sol_alerts a
+                LEFT JOIN sol_jobs j ON j.id=a.job JOIN sol_pool p ON p.id=coalesce(j.item,-a.job)
+                ORDER BY a.rowid LIMIT 1""").fetchone()
             if row:
-                db.execute(
-                    "DELETE FROM sol_alerts WHERE job=? AND uid=?", tuple(row[:2])
-                )
+                db.execute("DELETE FROM sol_alerts WHERE job=? AND uid=?", tuple(row[:2]))
+                if not db.execute("SELECT 1 FROM sol_people WHERE uid=? AND watch=1",(row[1],)).fetchone():
+                    continue
+                if not db.execute("SELECT 1 FROM sol_pool WHERE id=? AND sale>=0",(row[2],)).fetchone() or db.execute(
+                    "SELECT 1 FROM sol_jobs WHERE item=? AND state IN ('pending','active','verify','sold')",(row[2],)).fetchone():
+                    db.execute("DELETE FROM sol_alerts WHERE job=?",(row[0],))
+                    continue
         expired = [
             j
             for j in expired
@@ -945,19 +985,21 @@ async def worker(bot, db, owner=None):
         if row:
             _, uid, i, slug = row
             if (source := leased.lease(db, i)) and not leased.eligible(source):
+                with db:
+                    db.execute("DELETE FROM sol_alerts WHERE job=?", (row[0],))
                 continue
             rate = leased.NAME_PRICE if slug.startswith("@") else PRICE
             try:
                 await bot.send_message(
                     uid,
-                    f"Снова доступен · {slug}\n{points(rate)} S за 24 часа",
+                    f"Свободен · {title(slug)}\n{points(rate)} S за 24 часа",
                     reply_markup=kb(
                         [
-                            [key("Арендовать", f"lot:{i}")],
+                            [gift_button(db,i,key("Арендовать", f"lot:{i}"))],
                             [key("Отключить уведомления", "watch:0")],
                         ]
                     ),
                 )
             except TelegramAPIError:
                 pass
-        await asyncio.sleep(0.2 if row else 15)
+        await asyncio.sleep(0.06 if row else 0.5 if leased.returns_due(db) else 5)

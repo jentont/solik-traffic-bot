@@ -326,6 +326,11 @@ def create(net, bot, owner, demo=False):
                     )
                 )
             uid, buyer = identity(req, body, site, db, bot)
+            if action == "stock":
+                import stock
+                if site or uid != owner:
+                    raise ValueError()
+                return web.json_response(await stock.transaction(net.db, uid, body["ref"], body["wallet"]))
             if action == "orders":
                 rows = db.execute(
                     "SELECT name,days,state,amount FROM rental_orders WHERE uid=? AND buyer IS ? ORDER BY created DESC LIMIT 50",
@@ -423,7 +428,10 @@ def create(net, bot, owner, demo=False):
 
     async def static(req):
         f = req.match_info.get("file") or "index.html"
+        if f == "manifest.json":
+            return web.json_response(dict(url=origin(), name="Солик", iconUrl=origin()+"/rent/solik-portrait.png"), headers={"Access-Control-Allow-Origin":"*"})
         if f not in (
+            "stock.html",
             "index.html",
             "app.css",
             "app.js",

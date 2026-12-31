@@ -226,6 +226,7 @@ def screen(page, db, uid, owner, key):
         if uid == owner:
             pending = count("SELECT count(*) FROM requests WHERE state='ожидает'")
             text += f"Ждут ответа  <b>{pending}</b>   ·   Помощников  <b>{count('SELECT count(*) FROM staff')}</b>\n"
+            rows.append([key("Аренда NFT", "stock")])
             rows.append([key("Финансы", "finance")])
             rows.append([key("Заявки", "queue"), key("Команда", "staff")])
             rows.append(

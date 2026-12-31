@@ -1,4 +1,6 @@
 import club
+import stock
+import asyncio
 import rentals
 import partners
 import finance
@@ -167,6 +169,9 @@ def build():
             ):
                 os.environ["SOLIK_DEMO"]="0" if page=="topup" else "1"
                 text, kb = menu(page, net, uid, "solik_demo", 1, "Ваня")
+                if page=="panel" and uid==1:
+                    copy,buttons=asyncio.run(stock.panel(db,uid,"stock"))
+                    pages[f"{uid}{enabled}stock"]=[copy,"panel",[[[b.text,"panel" if b.callback_data=="menu:panel" else "demo",None,b.style] for b in row] for row in buttons]]
                 pages[f"{uid}{enabled}{page}"] = [
                     text,
                     banner(page),
