@@ -1,3 +1,4 @@
+import games
 import contests
 import payroll
 import finance
@@ -104,8 +105,8 @@ HELP = {
     ),
     "newround": (
         "Угадай слово",
-        "/word ID_чата слово код подсказка",
-        "Используйте одноразовый код генератора. Отправьте команду только в личке. В группу передайте лишь /play и номер раунда.",
+        "/word ID_чата слово сумма_S подсказка",
+        "Вместо суммы поставьте «-» для обычного приза. Свою сумму задаёт владелец. Отправьте команду только в личке. В группу передайте лишь /play и номер раунда.",
     ),
 }
 
@@ -154,7 +155,9 @@ def screen(page, db, uid, owner, key):
     more = False
     title = lambda t: f"<b>{escape(t)}</b>"
     if section == "contesthelp":
-        text = escape(contests.GUIDE)
+        text = (
+            escape(contests.GUIDE) + f"\n\nОбычный приз · {games.default_prize(db)} S"
+        )
         rows = [[key("К играм", "rounds")]]
     elif section in connections.PAGES:
         text, rows = connections.screen(section, db, key)
@@ -174,10 +177,14 @@ def screen(page, db, uid, owner, key):
     elif section == "budget":
         text = (
             title("Призовой фонд")
-            + f"\n\nВыдано и в резерве · {rewards.reserved(db)} из {rewards.limit()} ⭐\n/catalog — подарки и баланс\n<code>/giftgame ID_чата ID_подарка слово подсказка</code>\n/cancelgame номер — отменить до старта\n\n/template — загрузить раунды с кодами по расписанию"
+            + "\n\n"
+            + games.fund(db)
+            + "\n\n<code>/gameprize 500</code> — сменить обычный приз для новых игр"
+            + "\n/contest — создать игру\n/cancelgame номер — отменить до старта\n/template — шаблон раундов за S"
         )
+        rows = [[key("К играм", "rounds")]]
         data, more = items(
-            """SELECT game,winner,price,state FROM rewards JOIN games ON game=id WHERE winner IS NOT NULL ORDER BY state IN ('sending','check','hold') DESC,game DESC"""
+            """SELECT game,winner,price,state FROM rewards JOIN games ON game=id WHERE winner IS NOT NULL AND prize_s IS NULL ORDER BY state IN ('sending','check','hold') DESC,game DESC"""
         )
         for gid, user, price, state in data:
             text += f"\n\n№{gid} · {price} ⭐ · {rewards.labels[state]}\nПолучатель <code>{user}</code>"
@@ -360,9 +367,9 @@ def screen(page, db, uid, owner, key):
             [key("Подготовить раунд", "newround")],
         ]
         data, more = items(
-            "SELECT g.id,g.chat,g.deadline,g.winner,count(p.player),g.kind FROM games g LEFT JOIN players p ON g.id=p.game GROUP BY g.id ORDER BY g.id DESC"
+            "SELECT g.id,g.chat,g.deadline,g.winner,count(p.player),g.kind,g.prize_s FROM games g LEFT JOIN players p ON g.id=p.game GROUP BY g.id ORDER BY g.id DESC"
         )
-        for i, chat, end, winner, n, kind in data:
+        for i, chat, end, winner, n, kind, prize in data:
             state = (
                 "Есть победитель"
                 if winner
@@ -372,6 +379,8 @@ def screen(page, db, uid, owner, key):
                 if end > time.time()
                 else "Завершён"
             )
+            if prize:
+                state += f" · {prize} S"
             text += f"\n\n{contests.NAMES[kind]} №{i} · {state} · Игроков {n}\n<code>{chat}</code>"
     nav = []
     if section not in ACTIONS and section != "unpartner" and offset:

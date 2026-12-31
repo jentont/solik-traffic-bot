@@ -1,5 +1,4 @@
 import asyncio
-import os
 import time
 from aiogram import Router, F
 from aiogram.filters import Command
@@ -7,7 +6,6 @@ from aiogram.exceptions import TelegramAPIError
 from aiogram.types import ReplyParameters
 import contests as c
 import games
-import rewards
 from operations import staff
 
 router = Router()
@@ -40,44 +38,21 @@ async def prepare(message, command, bot, net, manager):
         return
     args = (command.args or "").split(maxsplit=3)
     if (
-        len(args) < 3
+        len(args) < 2
         or not args[0].startswith("-")
         or not args[0][1:].isdecimal()
         or len(args[0]) > 18
     ):
         return await message.answer(c.GUIDE)
-    chat, kind, prize = int(args[0]), args[1], args[2]
+    chat, kind = int(args[0]), args[1]
+    prize = args[2] if len(args) > 2 else "-"
     try:
         word, hint = c.details(kind, args[3] if len(args) == 4 else "")
-        if prize.startswith("gift:"):
-            if uid != manager:
-                raise ValueError("Только владелец может резервировать подарки.")
-            gift = next(
-                (
-                    x
-                    for x in (await bot.get_available_gifts()).gifts
-                    if x.id == prize[5:]
-                ),
-                None,
-            )
-            if not gift:
-                raise ValueError("Проверь ID через /catalog.")
-            balance = (await bot.get_my_star_balance()).amount
-            gid = rewards.create(
-                db, chat, word, hint, gift.id, gift.star_count, balance, kind
-            )
-        else:
-            if not os.getenv("TRAFFIC_EMOJI"):
-                raise ValueError(
-                    "Укажи TRAFFIC_EMOJI для промокодов или выбери подарок из /catalog."
-                )
-            gid = games.prepare(db, chat, word, prize, hint, kind)
+        gid = games.points_game(db, chat, word, prize, hint, kind, owner=uid == manager)
     except ValueError as exc:
         return await message.answer(str(exc))
-    except TelegramAPIError:
-        return await message.answer("Не удалось проверить баланс или подарок.")
     await message.answer(
-        f"{c.NAMES[kind]} · №{gid}\n{c.RULES[kind]}\n\nДобавлено в очередь. Ручной запуск в чате /play {gid}"
+        f"{c.NAMES[kind]} · №{gid} · {games.prize_text(db, gid)}\n{c.RULES[kind]}\n\nДобавлено в очередь. Ручной запуск в чате /play {gid}"
     )
 
 
@@ -104,7 +79,7 @@ async def hit(call, net, manager, bot):
             bot,
             msg.chat.id,
             msg.message_id,
-            f"🏆 Победитель · {uid}. Приз в разделе «Мои призы».",
+            f"🏆 Победитель · {uid}. {c.result(net.db, int(parts[1]))}",
         )
 
 

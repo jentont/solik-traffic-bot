@@ -16,7 +16,11 @@ from cards import show_card
 
 
 def banner(page):
-    if page in ("stars", "balance", "topup", "topup_help", "mirrors") or page.startswith("mirror:") or page.startswith("st:"):
+    if (
+        page in ("stars", "balance", "topup", "topup_help", "mirrors")
+        or page.startswith("mirror:")
+        or page.startswith("st:")
+    ):
         return "stars"
     if page in ("gifts", "pick_bear", "pick_heart", "buy_bear", "buy_heart"):
         return "gifts"
@@ -122,7 +126,12 @@ def menu(page, net, uid, username, owner=0, name="друг"):
         text, rows = hq.screen(page, db, uid, owner, key)
     elif page == "mirrors" or page.startswith("mirror:"):
         text, rows = mirrors.panel(
-            db, uid, username, page, key, available=getattr(net, "can_manage_bots", True)
+            db,
+            uid,
+            username,
+            page,
+            key,
+            available=getattr(net, "can_manage_bots", True),
         )
     elif page == "stars":
         text = "Кому отправить звёзды?\n\nВыбери свой аккаунт или укажи @username другого человека."
@@ -198,21 +207,27 @@ def menu(page, net, uid, username, owner=0, name="друг"):
             + "\n\n".join(
                 f"{name} · {contests.RULES[k]}" for k, name in contests.NAMES.items()
             )
-            + "\n\nРаунд длится 3 минуты, кроме итогов недели. Первый верный ответ выигрывает. Правки не учитываются."
+            + "\n\nУчастие бесплатное. Приз в S указан в каждом раунде. Он сразу попадёт на баланс победителя. Раунд длится 3 минуты, кроме итогов недели. Правки не учитываются."
         )
         rows = [[key("К раздачам", "events"), key("Мои призы", "prizes")]]
     elif page == "events":
-        text = "Конкурсы Солика\n\nУгадай слово, Кубики, Реакция, Ребус, Угадай число, Поймай Солика и Топ активности.\n\nПриз раунда — подарок Telegram или промокод на эмодзи."
+        text = "Конкурсы Солика\n\nУгадай слово, Кубики, Реакция, Ребус, Угадай число, Поймай Солика и Топ активности.\n\nПобедитель получает S на баланс автоматически. Подарок на сутки стоит 2 000 S, юзернейм — 3 000 S."
         rows = []
-        for gid, name, prompt, price, kind in db.execute(
+        for gid, name, prompt, price, kind, amount in db.execute(
             """
-            SELECT g.id,c.name,g.prompt,r.price,g.kind FROM games g JOIN chats c ON c.id=g.chat
+            SELECT g.id,c.name,g.prompt,r.price,g.kind,g.prize_s FROM games g JOIN chats c ON c.id=g.chat
             LEFT JOIN rewards r ON r.game=g.id WHERE c.active AND c.name IS NOT NULL
             AND g.prompt>0 AND g.winner IS NULL AND g.deadline>? ORDER BY g.deadline LIMIT 6
         """,
             (time.time(),),
         ):
-            prize = f"подарок за {price} ⭐" if price else "промокод"
+            prize = (
+                f"{club.points(amount)} S"
+                if amount
+                else f"подарок за {price} ⭐"
+                if price
+                else "промокод"
+            )
             rows.append(
                 [link(f"{contests.NAMES[kind]} №{gid} · {prize}", f"{name}/{prompt}")]
             )
@@ -243,27 +258,36 @@ def menu(page, net, uid, username, owner=0, name="друг"):
             ]
         )
     elif page == "prizes":
-        codes = prizes(net.db, uid)
-        text = (
-            "Последние промокоды. Введите код в профиле генератора эмодзи.\n\n"
-            + "\n".join(codes)
-            if codes
-            else "Здесь появятся промокоды за победы в играх."
-        )
+        text = f"Мои призы\nБаланс · {club.points(club.balance(db, uid))} S"
+        wins = db.execute(
+            """SELECT g.id,g.kind,p.delta FROM games g JOIN sol_points p
+            ON p.ref='game:'||g.id WHERE g.winner=? AND p.uid=? ORDER BY p.at DESC,g.id DESC LIMIT 8""",
+            (uid, uid),
+        ).fetchall()
+        if wins:
+            text += "\n\nПоследние победы\n" + "\n".join(
+                f"{contests.NAMES[kind]} №{gid} · +{club.points(delta)} S"
+                for gid, kind, delta in wins
+            )
+        else:
+            text += "\n\nВыигрывай в играх и копи S на аренду NFT."
+        text += "\n\nНа 24 часа · подарок за 2 000 S или юзернейм за 3 000 S."
         gifts = [
             f"№{gid} · {price} ⭐ · {rewards.labels[state]}"
             for gid, price, state in db.execute(
-                "SELECT game,price,state FROM rewards JOIN games ON game=id WHERE winner=? ORDER BY game DESC LIMIT 5",
+                "SELECT game,price,state FROM rewards JOIN games ON game=id WHERE winner=? AND prize_s IS NULL ORDER BY game DESC LIMIT 5",
                 (uid,),
             )
         ]
         if gifts:
-            text = (
-                "🎁 Подарки Telegram\n"
-                + "\n".join(gifts)
-                + ("\n\n" + text if codes else "")
-            )
-        rows = [[key("Услуги", "services")]]
+            text += "\n\nПодарки Telegram\n" + "\n".join(gifts)
+        codes = prizes(net.db, uid)
+        if codes:
+            text += "\n\nПромокоды на эмодзи\n" + "\n".join(codes)
+        rows = [
+            [club.key("Арендовать за S", "list", primary=True)],
+            [key("Раздачи", "events"), key("Услуги", "services")],
+        ]
     else:
         text = "Все услуги Солика"
         rows = [
@@ -506,8 +530,12 @@ async def answer(message: Message, net, username, manager):
         message.message_id,
         message.text,
     ):
+        gid = net.db.execute(
+            "SELECT id FROM games WHERE chat=? AND prompt=? AND winner=?",
+            (message.chat.id, message.reply_to_message.message_id, user.id),
+        ).fetchone()[0]
         await message.reply(
-            "🏆 Верно! Статус подарка или код победителя — в разделе «Мои призы».",
+            "🏆 Верно! " + contests.result(net.db, gid),
             reply_markup=InlineKeyboardMarkup(
                 inline_keyboard=[[link("Мои призы", username + "?start=prizes")]]
             ),

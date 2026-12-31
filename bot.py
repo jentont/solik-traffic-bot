@@ -286,13 +286,15 @@ async def handle(
                 return
             if cmd == "word":
                 parts = args.split(maxsplit=3)
-                if len(parts) != 4 or not os.getenv("TRAFFIC_EMOJI"):
+                if len(parts) != 4:
                     raise ValueError(
-                        "Настройте TRAFFIC_EMOJI. Формат /word ID_группы слово код подсказка"
+                        "Формат /word ID_группы слово сумма_S подсказка. Вместо суммы можно поставить «-»."
                     )
-                gid = games.prepare(net.db, number(parts[0]), *parts[1:])
+                gid = games.points_game(
+                    net.db, number(parts[0]), *parts[1:], owner=uid == manager
+                )
                 await message.answer(
-                    f"Передайте администратору только команду /play {gid}"
+                    f"Приз · {games.prize_text(net.db, gid)}. Для запуска в группе /play {gid}"
                 )
             elif cmd == "draft":
                 parts = args.split(maxsplit=2)
@@ -552,7 +554,13 @@ async def main():
             worker.cancel()
             launcher.cancel()
             await asyncio.gather(
-                worker, launcher, payout, referee, releases, shops, return_exceptions=True
+                worker,
+                launcher,
+                payout,
+                referee,
+                releases,
+                shops,
+                return_exceptions=True,
             )
             net.db.close()
 

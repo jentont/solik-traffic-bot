@@ -2,6 +2,80 @@ import contests, secrets
 import re
 import time
 
+DEFAULT_S = 500
+
+
+def setup_points(db):
+    # Both the winning update and the balance entry commit or roll back together.
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS game_settings(id INTEGER PRIMARY KEY CHECK(id=1), prize INTEGER NOT NULL CHECK(prize BETWEEN 1 AND 1000000));
+        CREATE TRIGGER IF NOT EXISTS game_win_s AFTER UPDATE OF winner ON games
+        WHEN OLD.winner IS NULL AND NEW.winner IS NOT NULL AND NEW.prize_s>0
+        BEGIN
+            INSERT INTO sol_points(ref,uid,delta) VALUES('game:'||NEW.id,NEW.winner,NEW.prize_s);
+        END;
+    """)
+    # Keep prizes already announced in chats. Unpublished rounds use S.
+    with db:
+        db.execute(
+            """UPDATE games SET prize_s=? WHERE prize_s IS NULL AND deadline IS NULL
+                     AND winner IS NULL AND prompt IS NULL""",
+            (default_prize(db),),
+        )
+        db.execute("""UPDATE rewards SET state='converted' WHERE state='ready'
+            AND game IN (SELECT id FROM games WHERE prize_s>0 AND deadline IS NULL)""")
+
+
+def default_prize(db):
+    row = db.execute("SELECT prize FROM game_settings WHERE id=1").fetchone()
+    return row[0] if row else DEFAULT_S
+
+
+def amount(db, value, owner=True):
+    standard = default_prize(db)
+    if value in ("", "-", "S", "s"):
+        return standard
+    if not re.fullmatch(r"[1-9][0-9]{0,6}", value) or int(value) > 1000000:
+        raise ValueError("Укажи приз от 1 до 1 000 000 S или «-» для обычной суммы.")
+    n = int(value)
+    if not owner and n != standard:
+        raise ValueError(
+            f"Помощник может назначить только обычный приз · {standard} S. Укажи «-»."
+        )
+    return n
+
+
+def points_game(db, chat, word, prize, hint, kind="word", *, owner=True):
+    with db:
+        return insert_points(db, chat, word, prize, hint, kind, owner=owner)
+
+
+def insert_points(db, chat, word, prize, hint, kind="word", *, owner=True):
+    n = amount(db, prize, owner)
+    gid = insert(db, chat, word, None, hint, kind)
+    db.execute("UPDATE games SET prize_s=? WHERE id=?", (n, gid))
+    return gid
+
+
+def prize_text(db, gid):
+    row = db.execute("SELECT prize_s FROM games WHERE id=?", (gid,)).fetchone()
+    if row and row[0]:
+        return f"{row[0]:,} S".replace(",", " ")
+    gift = db.execute("SELECT price FROM rewards WHERE game=?", (gid,)).fetchone()
+    return f"подарок Telegram за {gift[0]} ⭐" if gift else "промокод на эмодзи"
+
+
+def fund(db):
+    won, waiting = (
+        db.execute("""SELECT coalesce(sum(CASE WHEN winner IS NOT NULL THEN prize_s END),0),
+        coalesce(sum(CASE WHEN winner IS NULL AND (deadline IS NULL OR deadline>unixepoch()
+        OR (kind IN ('dice','top') AND prompt IS NOT NULL AND closed=0)) THEN prize_s END),0)
+        FROM games WHERE prize_s IS NOT NULL""").fetchone()
+    )
+    return f"Обычный приз · {default_prize(db):,} S\nНачислено · {won:,} S\nВ очереди и в игре · {waiting:,} S".replace(
+        ",", " "
+    )
+
 
 def setup(db):
     db.execute(
@@ -32,7 +106,9 @@ def insert(db, chat, word, code, hint, kind="word"):
         or not 1 <= len(hint) <= 200
         or (code is not None and not 1 <= len(code.upper()) <= 64)
     ):
-        raise ValueError("Нужно русское слово из 4–18 букв, код и короткая подсказка.")
+        raise ValueError(
+            "Проверь ответ и подсказку. Для игры в слова нужно 4–18 русских букв."
+        )
     row = db.execute(
         """INSERT OR IGNORE INTO games(chat,word,hint,code,kind)
             SELECT id,?,?,?,? FROM chats WHERE id=? AND active""",
@@ -65,8 +141,7 @@ def reserve_game(db, chat, gid):
         word, hint, kind = db.execute(
             "SELECT word,hint,kind FROM games WHERE id=?", (gid,)
         ).fetchone()
-        gift = db.execute("SELECT price FROM rewards WHERE game=?", (gid,)).fetchone()
-        prize = f"подарок Telegram за {gift[0]} ⭐" if gift else "промокод на эмодзи"
+        prize = prize_text(db, gid)
         if kind != "word":
             clue = hint + "\n" if kind == "rebus" else ""
             timer = "Итоги за неделю" if kind == "top" else "3 минуты"
@@ -114,7 +189,7 @@ def prizes(db, uid):
     return [
         r[0]
         for r in db.execute(
-            "SELECT code FROM games WHERE winner=? AND code IS NOT NULL ORDER BY id DESC LIMIT 10",
+            "SELECT code FROM games WHERE winner=? AND prize_s IS NULL AND code IS NOT NULL ORDER BY id DESC LIMIT 10",
             (uid,),
         )
     ]

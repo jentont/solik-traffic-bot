@@ -694,9 +694,12 @@ async def click(call, net, bot, username, manager):
                     if a == "daily"
                     else ""
                 )
-                + f"Баланс · {points(balance(db, u))} S\n\nНовый друг · 1 000 S за первый запуск по ссылке\nhttps://t.me/{username}?start=friend_{invite}\n\nДобавь @{username} в био и забирай бонус раз в день по Москве. Без NFT · 10 S, с 1–4 видимыми NFT · 25 S, с 5 и больше · 50 S.\n\nВидео о Солике · /tiktok ссылка\nСумму определяет владелец после проверки.\n\nПривязка профиля сайта · /pair"
+                + f"Баланс · {points(balance(db, u))} S\n\nПобеждай в играх · сумма S указана в каждом раунде.\n\nНовый друг · 1 000 S за первый запуск по ссылке\nhttps://t.me/{username}?start=friend_{invite}\n\nДобавь @{username} в био и забирай бонус раз в день по Москве. Без NFT · 10 S, с 1–4 видимыми NFT · 25 S, с 5 и больше · 50 S.\n\nВидео о Солике · /tiktok ссылка\nСумму определяет владелец после проверки.\n\nПривязка профиля сайта · /pair"
             )
-            rows = [[key("Проверить профиль", "daily")]]
+            rows = [
+                [premium_button(text="Игры за S", callback_data="menu:events")],
+                [key("Проверить профиль", "daily")],
+            ]
         elif a in ("link", "linked"):
             item = int(v[0])
             if not item and u != manager:

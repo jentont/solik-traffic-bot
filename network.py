@@ -18,6 +18,7 @@ class Network:
         partners.setup(self.db)
         scouts.setup(self.db)
         club.setup(self.db)
+        games.setup_points(self.db)
         mirrors.setup(self.db)
         finance.setup(self.db)
         self.db.executescript("""

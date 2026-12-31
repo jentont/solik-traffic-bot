@@ -18,7 +18,7 @@ from operations import add_slot
 def demo_club(db,reverse):
     import leased
     club.register(db, 3)
-    db.execute("INSERT INTO sol_points(ref,uid,delta) VALUES('demo',3,2000)")
+
     samples = [
         ("CookieHeart-847", 30000), ("IceCream-48", 0), ("LolPop-759", 45000),
         ("LushBouquet-35", 50000), ("PrettyPosy-201", 0), ("SwagBag-17", 0),
@@ -117,7 +117,10 @@ def build():
     IDS.update({key: str(i) for i, key in enumerate(IDS, 1)})
     reverse = {v: k for k, v in IDS.items()}
     pages = {}
-    db.execute("INSERT INTO games(chat,word,hint,prompt,deadline) VALUES(-1,'бюро','Пример',42,unixepoch()+180)")
+    import games
+    db.execute("INSERT INTO games(chat,word,hint,prompt,deadline,prize_s,kind) VALUES(-1,'','Пример',41,unixepoch()-180,2000,'quick')")
+    db.execute("UPDATE games SET winner=3 WHERE prompt=41")
+    db.execute("INSERT INTO games(chat,word,hint,prompt,deadline,prize_s) VALUES(-1,'бюро','Пример',42,unixepoch()+180,?)",(games.default_prize(db),))
 
     for uid in (1, 2, 3, 4):
         for enabled in (0, 1):

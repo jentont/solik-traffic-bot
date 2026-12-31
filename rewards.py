@@ -12,6 +12,7 @@ import games
 
 router = Router()
 labels = {
+    "converted": "Переведён на S",
     "ready": "Ожидает отправки",
     "sending": "Проверить отправку",
     "check": "Нужна сверка",
@@ -26,7 +27,7 @@ def limit():
 
 def reserved(db):
     return db.execute("""SELECT coalesce(sum(price),0) FROM rewards JOIN games ON id=game
-    WHERE winner IS NOT NULL OR deadline IS NULL OR deadline>unixepoch() OR (kind IN ('dice','top') AND prompt IS NOT NULL AND closed=0)""").fetchone()[
+    WHERE prize_s IS NULL AND (winner IS NOT NULL OR deadline IS NULL OR deadline>unixepoch() OR (kind IN ('dice','top') AND prompt IS NOT NULL AND closed=0))""").fetchone()[
         0
     ]
 
@@ -49,7 +50,7 @@ def create(db, chat, word, hint, gift, price, balance, kind="word"):
 async def deliver(bot, db, gid):
     row = db.execute(
         """SELECT gift,price,winner FROM rewards JOIN games ON game=id
-    WHERE game=? AND state='ready' AND winner IS NOT NULL""",
+    WHERE game=? AND state='ready' AND winner IS NOT NULL AND prize_s IS NULL""",
         (gid,),
     ).fetchone()
     if not row:
@@ -92,7 +93,7 @@ async def worker(bot, net):
     db = net.db
     while True:
         for (gid,) in db.execute("""SELECT game FROM rewards JOIN games ON id=game
-          WHERE winner IS NOT NULL AND state='ready' ORDER BY game LIMIT 30""").fetchall():
+          WHERE winner IS NOT NULL AND state='ready' AND prize_s IS NULL ORDER BY game LIMIT 30""").fetchall():
             await deliver(bot, db, gid)
             await asyncio.sleep(1)
         await asyncio.sleep(5)
@@ -101,7 +102,7 @@ async def worker(bot, net):
 def template(db):
     buf = io.StringIO()
     writer = csv.writer(buf, delimiter=";")
-    writer.writerow(["chat", "word", "code", "hint"])
+    writer.writerow(["chat", "word", "prize_s", "hint"])
     for (chat,) in db.execute("""WITH upcoming AS (
         SELECT s.chat,row_number() OVER(PARTITION BY s.chat ORDER BY start) pos,start
         FROM slots s JOIN planned ON slot=s.id WHERE start>unixepoch() AND state='waiting')
@@ -115,7 +116,7 @@ def batch(db, data):
     if len(data) > 512000:
         raise ValueError("Файл больше 500 КБ.")
     rows = csv.reader(io.StringIO(data.decode("utf-8-sig")), delimiter=";", strict=True)
-    if next(rows, None) != ["chat", "word", "code", "hint"]:
+    if next(rows, None) != ["chat", "word", "prize_s", "hint"]:
         raise ValueError("Скачайте шаблон /template")
     count = 0
     with db:
@@ -124,12 +125,12 @@ def batch(db, data):
                 continue
             if len(row) != 4 or not all(v.strip() for v in row) or n > 1001:
                 raise ValueError(f"Проверьте строку {n}. До 1000 полных строк.")
-            chat, word, code, hint = map(str.strip, row)
+            chat, word, prize, hint = map(str.strip, row)
             try:
-                games.insert(db, int(chat), word, code, hint)
+                games.insert_points(db, int(chat), word, prize, hint)
             except (ValueError, OverflowError):
                 raise ValueError(
-                    f"Строка {n}. Проверьте чат, слово, подсказку и уникальность кода."
+                    f"Строка {n}. Проверьте чат, слово, подсказку и сумму S."
                 )
             count += 1
     return count
@@ -140,8 +141,6 @@ async def upload(message, bot, net, manager):
     if message.from_user.id != manager:
         return
     try:
-        if not os.getenv("TRAFFIC_EMOJI"):
-            raise ValueError("Подключите TRAFFIC_EMOJI.")
         if (message.document.file_size or 0) > 512000:
             raise ValueError("Файл больше 500 КБ.")
         count = batch(net.db, (await bot.download(message.document)).read())
@@ -156,7 +155,9 @@ async def upload(message, bot, net, manager):
 
 @router.message(
     F.chat.type == "private",
-    Command("audit", "catalog", "giftgame", "settle", "template", "cancelgame"),
+    Command(
+        "audit", "gameprize", "catalog", "giftgame", "settle", "template", "cancelgame"
+    ),
 )
 async def manage(message, command, bot, net, manager):
     if message.from_user.id != manager:
@@ -193,7 +194,7 @@ async def manage(message, command, bot, net, manager):
         if command.command == "template":
             return await message.answer_document(
                 BufferedInputFile(template(db), filename="solik.csv"),
-                caption="Заполните пустые поля и пришлите CSV с подписью /import. Коды должны быть уникальными.",
+                caption="Заполните пустые поля и пришлите CSV с подписью /import. В prize_s укажите целое число или «-» для обычной суммы.",
             )
         if command.command == "cancelgame":
             with db:
@@ -219,34 +220,23 @@ async def manage(message, command, bot, net, manager):
             return await message.answer(
                 "Статус изменён." if changed else "Переход недоступен."
             )
-        gifts = (await bot.get_available_gifts()).gifts
-        balance = (await bot.get_my_star_balance()).amount
-        if command.command == "catalog":
-            lines = [
-                f"Баланс бота · {balance} ⭐\nЛимит проекта · {limit()} ⭐\nВыдано и зарезервировано · {reserved(db)} ⭐"
-            ]
-            lines.extend(
-                f"{g.sticker.emoji or '🎁'} {g.star_count} ⭐ · {g.id}" for g in gifts
+        if command.command == "gameprize":
+            if len(args) != 1 or not args[0].isdecimal():
+                raise ValueError("Укажи обычный приз в S, например /gameprize 500")
+            prize = games.amount(db, args[0])
+            with db:
+                db.execute("INSERT OR REPLACE INTO game_settings VALUES(1,?)", (prize,))
+            return await message.answer(
+                f"Обычный приз для новых игр · {prize} S. Готовые раунды не изменились."
             )
-            for i in range(0, len(lines), 60):
-                await message.answer("\n".join(lines[i : i + 60]))
-            return
-        if (
-            len(args) != 4
-            or not args[0].startswith("-")
-            or not args[0][1:].isdecimal()
-            or len(args[0]) > 18
-        ):
-            raise ValueError("/giftgame ID_чата ID_подарка слово подсказка")
-        gift = next((g for g in gifts if g.id == args[1]), None)
-        if not gift:
-            raise ValueError("Выберите подарок из /catalog")
-        gid = create(
-            db, int(args[0]), args[2], args[3], gift.id, gift.star_count, balance
-        )
-        result = f"Зарезервировано {gift.star_count} ⭐ · /play {gid}. До запуска отменить через /cancelgame {gid}"
+        if command.command == "catalog":
+            return await message.answer(
+                games.fund(db)
+                + "\n\n/gameprize сумма — изменить обычный приз\n/contest — подготовить игру"
+            )
+        result = "Теперь игры идут за S. Создай раунд через /contest или /word."
     except TelegramAPIError:
-        result = "Не удалось проверить каталог или баланс."
+        result = "Не удалось отправить файл."
     except ValueError as exc:
         result = str(exc)
     await message.answer(result)

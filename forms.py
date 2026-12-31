@@ -6,7 +6,6 @@ from aiogram.exceptions import TelegramAPIError
 from aiogram import Router, F
 from aiogram.types import ForceReply, InlineKeyboardMarkup
 from datetime import datetime
-import os
 from operations import MSK, add_slot
 from headquarters import HELP, allowed
 from icons import premium_button
@@ -54,10 +53,8 @@ def submit(net, uid, owner, page, text):
             raise ValueError("Укажите от 1 до 168 часов и до 3000 знаков.")
         eid = net.create(chat, int(parts[1]), parts[2])
         return f"Анонс №{eid} готов. Проверьте через /show {eid}"
-    if not os.getenv("TRAFFIC_EMOJI"):
-        raise ValueError("Сначала подключите генератор эмодзи.")
-    gid = games.prepare(db, chat, *parts[1:])
-    return f"Раунд готов. Передайте администратору только /play {gid}"
+    gid = games.points_game(db, chat, *parts[1:], owner=uid == owner)
+    return f"Приз · {games.prize_text(db, gid)}. Для запуска в группе /play {gid}"
 
 
 @router.callback_query(F.data.startswith("form:"), F.message.chat.type == "private")

@@ -73,10 +73,10 @@ class Prizes(unittest.IsolatedAsyncioTestCase):
         data = rewards.template(self.db).decode("utf-8-sig").splitlines()
         self.assertEqual(len(data), 301)
         lines = [data[0]] + [
-            r.replace(";;;", f";бюро;code{i};подсказка") for i, r in enumerate(data[1:])
+            r.replace(";;;", f";бюро;{i+1};подсказка") for i, r in enumerate(data[1:])
         ]
         pack = lambda rows: "\n".join(rows).encode()
-        self.assertRaises(ValueError, rewards.batch, self.db, pack(lines + [lines[-1]]))
+        self.assertRaises(ValueError, rewards.batch, self.db, pack(lines + [lines[-1].replace(";300;", ";0;")]))
         self.assertEqual(self.db.execute("SELECT count(*) FROM games").fetchone()[0], 0)
         self.assertEqual(rewards.batch(self.db, pack(lines)), 300)
         self.assertEqual(len(rewards.template(self.db).splitlines()), 1)

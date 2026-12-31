@@ -19,6 +19,12 @@ with sync_playwright() as p:
             t.get_by_text(label, exact=True).first.click()
 
         check_width()
+        click("Мои призы")
+        check_width()
+        assert "+2 000 S" in t.locator("#copy").inner_text()
+        click("Арендовать за S")
+        check_width()
+        click("В меню")
         click("Создать своего бота")
         check_width()
         assert t.get_by_text("Создать бота в Telegram", exact=True).count() == 1

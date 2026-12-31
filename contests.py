@@ -22,9 +22,9 @@ RULES = {
     "cat": "Через 5–30 секунд появится кнопка. Первым поймай Солика.",
     "top": "За 7 дней до старта побеждает участник с наибольшим числом активных минут. При равенстве — кто раньше набрал баллы.",
 }
-GUIDE = """Новый конкурс
+GUIDE = """Игра за S
 
-/contest ID_чата тип приз
+/contest ID_чата тип сумма_S
 
 🎲 dice · Кубики
 ⚡ quick · Реакция
@@ -32,20 +32,35 @@ GUIDE = """Новый конкурс
 🐱 cat · Поймай Солика
 🏆 top · Топ за 7 дней
 
+Обычный приз можно оставить без суммы
+/contest -1001234567890 dice
+
 Для ребуса и слова добавь ответ и подсказку
-/contest -1001234567890 rebus КОД снеговик ❄️🥕⛄
-/contest -1001234567890 word КОД бюро Здесь выдают справки
+/contest -1001234567890 rebus - снеговик ❄️🥕⛄
+/contest -1001234567890 word - бюро Здесь выдают справки
 
-Вместо КОД укажи уникальный промокод на эмодзи. Владелец может указать gift:ID из /catalog. Пример
-/contest -1001234567890 dice gift:12345
+«-» означает обычный приз. Владелец может указать свою сумму
+/contest -1001234567890 quick 1000
 
-Для запуска в группе отправь /play с номером игры."""
+Для запуска в группе отправь /play с номером игры. S начислятся автоматически."""
+
+
+def result(db, gid):
+    r = db.execute(
+        "SELECT prize_s FROM games WHERE id=? AND winner IS NOT NULL", (gid,)
+    ).fetchone()
+    return (
+        f"Начислено {r[0]:,} S на аренду NFT.".replace(",", " ")
+        if r and r[0]
+        else "Приз в разделе «Мои призы»."
+    )
 
 
 def setup(db):
     columns = {r[1] for r in db.execute("PRAGMA table_info(games)")}
     for name, typ in (
         ("kind", "TEXT NOT NULL DEFAULT 'word'"),
+        ("prize_s", "INTEGER CHECK(prize_s BETWEEN 1 AND 1000000)"),
         ("reveal", "REAL"),
         ("nonce", "TEXT"),
         ("closed", "INTEGER DEFAULT 0"),
@@ -121,9 +136,7 @@ def score_top(db, gid, chat, owner, now):
             db.execute(
                 "UPDATE games SET winner=? WHERE id=? AND winner IS NULL", (u, gid)
             )
-            return (
-                f"🏆 Победитель · {u} · {n} активных минут. Приз в разделе «Мои призы»."
-            )
+            return f"🏆 Победитель · {u} · {n} активных минут. {result(db, gid)}"
         return "Пока нет участников за последние 7 дней."
 
 
@@ -174,5 +187,5 @@ def end(db, gid, owner, now):
             ).fetchone()
             if best:
                 db.execute("UPDATE games SET winner=? WHERE id=?", (best[0], gid))
-                return f"🎲 Победитель · {best[0]} · {best[1]} очков. Приз в разделе «Мои призы»."
+                return f"🎲 Победитель · {best[0]} · {best[1]} очков. {result(db, gid)}"
         return "Время вышло. Победителя нет." + (f" Ответ — {word}." if word else "")
