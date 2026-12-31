@@ -167,6 +167,18 @@ class Pilot(unittest.TestCase):
         self.assertRaises(ValueError, h.apply, db, 25, 1, "stop", 1)
         self.assertRaises(ValueError, submit, self.n, 25, 1, "newcampaign", "0 6 Тест")
 
+    def test_terms_public(self):
+        from menu import menu
+
+        for uid in (1, 5):
+            for page in ("home", "stars"):
+                kb = menu(page, self.n, uid, "demo", 1)[1]
+                self.assertIn("menu:terms", [b.callback_data for row in kb.inline_keyboard for b in row])
+            text, kb = menu("terms", self.n, uid, "demo", 1)
+            for part in ("Fragment", "Telegram Premium", "/paysupport", "вернётся на баланс"):
+                self.assertIn(part, text)
+            self.assertLessEqual(len(text.encode("utf-16-le")), 1900)
+
     def test_panel_screens(self):
         import headquarters as h
         from menu import menu

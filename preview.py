@@ -138,6 +138,7 @@ def build():
                 "services",
                 "balance",
                 "helpdesk",
+                "terms",
                 "partner",
                 "scout",
                 "cabinet",

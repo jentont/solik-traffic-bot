@@ -191,6 +191,7 @@ async def membership(event, net: Network):
         "word",
         "play",
         "services",
+        "terms",
         "stats",
         "pilot",
     )
@@ -218,10 +219,10 @@ async def handle(
                     args = ""
             checkout.clear(net.db, uid)
             partners.remember(net.db, uid, message.from_user.username)
-            if cmd == "services" or (
-                cmd == "start" and args in ("", "prizes", "services")
+            if cmd in ("services", "terms") or (
+                cmd == "start" and args in ("", "prizes", "services", "terms")
             ):
-                page = "services" if cmd == "services" else args or "home"
+                page = (args or "home") if cmd == "start" else cmd
                 text, kb = menu(
                     page,
                     net,
@@ -426,7 +427,7 @@ async def helpdesk(
         checkout.clear(db, uid)
         if not 1 <= len(args) <= 1500:
             return await message.answer(
-                "Напиши /help и вопрос в одном сообщении до 1500 знаков. Ответ придёт сюда. Не отправляй пароли и коды."
+                f"Напиши /{command.command} и вопрос в одном сообщении до 1500 знаков. Ответ придёт сюда. Не отправляй пароли и коды."
             )
         with db:
             if db.execute(

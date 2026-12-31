@@ -47,6 +47,7 @@ TABS = dict(
     services="grid",
     balance="cart",
     helpdesk="headphones",
+    terms="history",
     partner="users",
     panel="dashboard",
     queue="clipboard",

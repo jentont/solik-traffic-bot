@@ -26,7 +26,7 @@ def banner(page):
         return "gifts"
     if hq.is_panel(page):
         return "panel"
-    if page == "helpdesk":
+    if page in ("helpdesk", "terms"):
         return "services"
     if page in ("prizes", "orders", "services"):
         return page
@@ -110,6 +110,7 @@ def menu(page, net, uid, username, owner=0, name="друг"):
             ],
             [key("Создать своего бота", "mirrors")],
             [key("Услуги", "services")],
+            [key("Правила и возвраты", "terms")],
         ]
         if partners.active(db, uid):
             rows.append([key("Личный кабинет", "cabinet")])
@@ -132,11 +133,29 @@ def menu(page, net, uid, username, owner=0, name="друг"):
             key,
             available=getattr(net, "can_manage_bots", True),
         )
+    elif page == "terms":
+        text = (
+            "Правила и возвраты · Солик\n\n"
+            "Telegram Stars\nНа сайте выбери от 50 до 100 000 звёзд, проверь @username и цену. "
+            "Сразу после оплаты с баланса сайта заказ поступает в очередь на автоматическую выдачу через Fragment. "
+            "Срок зачисления зависит от сети TON и Telegram. Статус смотри в истории на сайте. "
+            "При сбое подготовки до отправки сумма автоматически вернётся на баланс сайта. "
+            "Заявка в чате денег не списывает.\n\n"
+            "Telegram Premium\nЕсли продажа открыта, выбери срок и проверь сумму в Stars. "
+            "Сразу после подтверждения оплаты бот отправляет подписку на твой аккаунт.\n\n"
+            "Если заказ не получен или оплата прошла дважды, не плати повторно. "
+            "Для проверки и возврата напиши сюда одним сообщением, например\n"
+            "/paysupport Заказ №123, Premium не пришёл, прошу возврат.\n\n"
+            "Если номера нет, укажи дату, сумму и товар. Поддержка сверит оплату и выдачу "
+            "и сообщит о решении и сроках возврата в этом чате. Не отправляй пароли, коды и данные карты."
+        )
+        rows = [[key("Мои заявки", "orders"), key("Поддержка", "helpdesk")]]
     elif page == "stars":
         text = "Кому отправить звёзды?\n\nВыбери свой аккаунт или укажи @username другого человека."
         rows = [
             [key("Себе", "st:me"), key("Другому", "st:other")],
             [key("Мои заявки", "orders")],
+            [key("Правила и возвраты", "terms")],
         ]
         if checkout.sandbox():
             text += "\n\nДемо · реальные платежи и выдача отключены."
