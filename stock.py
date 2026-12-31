@@ -218,6 +218,8 @@ async def panel(db, owner, page):
         ]
     if page == "stock":
         rows.append([button("Проверить мои аренды", ":sync")])
+    if page == "stock:open":
+        rows.append([Button(text="Посмотреть бесплатные NFT", callback_data="club:list", style="success")])
     if page != "stock":
         rows.append([button("К подбору", "")])
     rows.append([Button(text="В штаб", callback_data="menu:panel")])

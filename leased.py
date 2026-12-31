@@ -269,6 +269,13 @@ async def require_account(db, uid):
         raise Unlinked("Сначала подтверди привязку Telegram.")
 
 
+def publication_rows():
+    return [
+        [InlineKeyboardButton(text="Открыть все подходящие подарки", callback_data="menu:stock:open", style="success")],
+        [InlineKeyboardButton(text="Проверить мои аренды", callback_data="menu:stock:sync")],
+    ]
+
+
 async def connect(db, uid, item, check=False):
     data = (
         await api("tg/status/", params=customer(uid), db=db)
@@ -278,8 +285,8 @@ async def connect(db, uid, item, check=False):
     if verified(data, uid):
         if not item:
             return (
-                "Профиль для возврата подтверждён. Теперь открой лоты через /nftopen.",
-                [],
+                "Профиль для возврата подтверждён. Нажми кнопку ниже, чтобы добавить подарки в «Бесплатные NFT».",
+                publication_rows(),
             )
         return "Профиль подтверждён. Открой карточку и подтверди аренду.", [
             [key("К подарку", f"lot:{item}")]

@@ -215,3 +215,19 @@ class Lifecycle(unittest.IsolatedAsyncioTestCase):
             image.assert_awaited_once_with(self.slug)
             bot.add_sticker_to_set.assert_awaited_once()
         self.assertEqual(club.catalog(db, 11)[1][0][0].icon_custom_emoji_id, "999")
+
+    async def test_publish_button_after_login_and_empty_command(self):
+        with patch(
+            "leased.api",
+            AsyncMock(return_value={"status": "confirmed", "telegram": {"id": 77}}),
+        ):
+            _, rows = await leased.connect(self.db, 77, 0, True)
+        self.assertEqual(rows[0][0].callback_data, "menu:stock:open")
+        msg = SimpleNamespace(from_user=SimpleNamespace(id=77), answer=AsyncMock())
+        cmd = SimpleNamespace(command="nftopen", args=None)
+        await club.commands(msg, cmd, SimpleNamespace(db=self.db), 77, "demo", None)
+        buttons = msg.answer.await_args.kwargs["reply_markup"].inline_keyboard
+        self.assertEqual(buttons[0][0].callback_data, "menu:stock:open")
+        msg.from_user.id = 22
+        await club.commands(msg, cmd, SimpleNamespace(db=self.db), 77, "demo", None)
+        msg.answer.assert_awaited_once()

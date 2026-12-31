@@ -483,7 +483,10 @@ async def commands(message, command, net, manager, username, bot):
         if cmd == "nftopen":
             ids = list(map(int, args.split()))
             if not ids:
-                raise ValueError("Укажи номера из /nftsync.")
+                return await message.answer(
+                    "Открой все подходящие подарки кнопкой ниже. Для отдельных лотов отправь команду с номерами, например /nftopen 2 3.",
+                    reply_markup=with_home(leased.publication_rows()),
+                )
             await leased.sync(db)
             if any(
                 db.execute(
