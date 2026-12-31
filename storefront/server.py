@@ -17,7 +17,7 @@ log = logging.getLogger(__name__)
 
 
 class Demo:
-    bps = 1500
+    bps = 500
     address = "Тест без переводов"
 
     async def info(self, target, qty):
@@ -181,7 +181,16 @@ def create(db, provider, origin, demo=False):
                 ):
                     raise ValueError("Укажи @username и от 50 до 100 000 звёзд.")
                 name, cost = await provider.info(target, int(qty))
-                ref = quote(db, uid, target, name, int(qty), cost, provider.bps)
+                ref = quote(
+                    db,
+                    uid,
+                    target,
+                    name,
+                    int(qty),
+                    cost,
+                    provider.bps,
+                    body.get("mirror", ""),
+                )
                 return web.json_response(
                     dict(
                         db.execute(
@@ -209,6 +218,8 @@ def create(db, provider, origin, demo=False):
                             "Проверь код",
                             "Проверь сумму",
                             "Проверь получателя",
+                            "Проверь ссылку витрины",
+                            "Витрина временно недоступна",
                         )
                     )
                     else "Не удалось проверить данные заказа."

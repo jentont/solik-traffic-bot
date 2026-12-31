@@ -1,4 +1,6 @@
-"""Owner-only connection settings. Secrets stay in the process environment."""
+"""Owner-only connection settings."""
+
+import market_vault
 
 import asyncio
 import base64
@@ -7,7 +9,7 @@ import os
 import re
 import aiohttp
 
-PAGES = {"connections", "sendcfg", "toncfg", "seedhelp"}
+PAGES = {"marketcfg", "connections", "sendcfg", "toncfg", "seedhelp"}
 SLOTS = {"main": "SEND_TOKEN", "backup": "SEND_TOKEN_BACKUP"}
 
 
@@ -80,10 +82,33 @@ def screen(section, db, key):
         selected += " (токен отсутствует)"
     short = address[:6] + "…" + address[-6:] if address else "адрес не задан"
     back = [key("К подключениям", "connections")]
+    if section == "marketcfg":
+        count = db.execute(
+            "SELECT COUNT(*) FROM sol_leases WHERE available=1 AND expires>unixepoch()"
+        ).fetchone()[0]
+        return (
+            f"<b>Marketapp</b> · {market_vault.status(db)}\n\nДоступные аренды · {count}\n"
+            "Здесь хранится только зашифрованный API-токен аренды. Значение нельзя посмотреть в панели.\n\n"
+            "Список лотов — /nftsync\nПрофиль возврата — /nftreturn",
+            [
+                [
+                    key("Добавить или заменить ключ", "marketkey").model_copy(
+                        update={"style": "danger"}
+                    )
+                ],
+                [key("Обновить аренды", "marketsync")],
+                back,
+            ],
+        )
     if section == "connections":
         return (
             f"<b>Подключения</b>\n\n@send · {selected}\nTonkeeper · {short}\n\nПроверка настроек без списаний. Приём платежей и автовыдача выключены.",
             [
+                [
+                    key("Ключ Marketapp", "marketcfg").model_copy(
+                        update={"style": "danger"}
+                    )
+                ],
                 [key("@send", "sendcfg"), key("Tonkeeper", "toncfg")],
                 [key("Секретная фраза", "seedhelp")],
             ],

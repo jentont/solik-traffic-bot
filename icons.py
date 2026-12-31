@@ -6,6 +6,11 @@ from aiogram.types import InlineKeyboardButton
 
 IDS = json.loads(Path(__file__).with_name("emoji_ids.json").read_text(encoding="utf8"))
 TABS = dict(
+    mirrors="user_plus",
+    mirror="dashboard",
+    marketcfg="shield",
+    marketkey="shield",
+    marketsync="history",
     partners="users",
     newpartner="user_plus",
     cabinet="users",
@@ -98,6 +103,9 @@ def premium_button(*, text, callback_data=None, url=None):
             "list": "gift",
             "market": "gift",
             "names": "users",
+            "handles": "users",
+            "link": "shield",
+            "linked": "calendar_check",
             "lot": "gift",
             "group": "gift",
             "sale": "cart",
@@ -116,6 +124,8 @@ def premium_button(*, text, callback_data=None, url=None):
         "sale": "wallet",
         "group": "gift",
         "names": "friends",
+        "handles": "friends",
+        "mirrors": "friends",
         "lot": "gift",
         "watch": "bell",
         "mine": "clock",

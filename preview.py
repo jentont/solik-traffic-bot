@@ -16,6 +16,7 @@ from operations import add_slot
 
 
 def demo_club(db,reverse):
+    import leased
     club.register(db, 3)
     db.execute("INSERT INTO sol_points(ref,uid,delta) VALUES('demo',3,2000)")
     samples = [
@@ -24,6 +25,9 @@ def demo_club(db,reverse):
         ("TamaGadget-26", 0), ("WhipCupcake-91", 170000), ("LolPop-240", 0),
     ]
     db.executemany("INSERT INTO sol_pool(slug,sale) VALUES(?,?)",samples)
+    leased.apply_snapshot(db,[(name,chr(i+65)*48,int(time.time())+30*86400,True) for i,name in enumerate(["@frost_demo","@solik_demo","@star_demo"])])
+    ids=[row[0] for row in db.execute("SELECT item FROM sol_leases")]
+    leased.enable(db,ids)
     views = {}
     def add(route, view):
         text, rows = view
@@ -32,6 +36,9 @@ def demo_club(db,reverse):
               for k in row] for row in rows
         ]]
     add("rental", rentals.rental())
+    add("handles",club.gifts(db,3,"handles"))
+    for i in ids:
+        add(f"lot:{i}:group",club.lot(db,3,i))
     add("sale",club.gifts(db,3,"sale"))
     for watch in (0,1):
         db.execute("UPDATE sol_people SET watch=? WHERE uid=3",(watch,))
@@ -56,6 +63,7 @@ def demo_club(db,reverse):
 
 
 def build():
+    os.environ.pop("MARKETAPP_TOKEN",None)
     net = Network(":memory:")
     for k in list(os.environ):
         if k.startswith("TRAFFIC_"):
@@ -117,6 +125,7 @@ def build():
                 net.db.execute("INSERT INTO alerts VALUES (?,0)", (uid,))
             for page in (
                 "home",
+                "mirrors",
                 "stars",
                 "topup",
                 "gifts",

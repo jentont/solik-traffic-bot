@@ -1,6 +1,9 @@
+import mirrors
 import payroll
 import finance
 import club
+import market_vault
+import leased
 from icons import coin
 import scouts
 import contests
@@ -13,7 +16,7 @@ from cards import show_card
 
 
 def banner(page):
-    if page in ("stars", "balance", "topup", "topup_help") or page.startswith("st:"):
+    if page in ("stars", "balance", "topup", "topup_help", "mirrors") or page.startswith("mirror:") or page.startswith("st:"):
         return "stars"
     if page in ("gifts", "pick_bear", "pick_heart", "buy_bear", "buy_heart"):
         return "gifts"
@@ -101,6 +104,7 @@ def menu(page, net, uid, username, owner=0, name="друг"):
                     "off" if enabled else "on",
                 )
             ],
+            [key("Создать своего бота", "mirrors")],
             [key("Услуги", "services"), key("Партнёрам", "partner")],
         ]
         if partners.active(db, uid):
@@ -116,6 +120,10 @@ def menu(page, net, uid, username, owner=0, name="друг"):
         text, rows = partners.cabinet(db, uid, page, key)
     elif hq.is_panel(page):
         text, rows = hq.screen(page, db, uid, owner, key)
+    elif page == "mirrors" or page.startswith("mirror:"):
+        text, rows = mirrors.panel(
+            db, uid, username, page, key, available=getattr(net, "can_manage_bots", True)
+        )
     elif page == "stars":
         text = "Кому отправить звёзды?\n\nВыбери свой аккаунт или укажи @username другого человека."
         rows = [
@@ -285,6 +293,11 @@ async def navigate(call: CallbackQuery, net, username, bot, manager):
         checkout.sandbox() and (page == "balance" or page.startswith("sim:"))
     ):
         checkout.clear(net.db, uid)
+    if page.startswith("rate:"):
+        try:
+            page = mirrors.change(net.db, uid, page)
+        except (ValueError, OverflowError):
+            return await call.answer("Обнови настройки зеркала.", show_alert=True)
     if page.startswith("voidentry:"):
         try:
             finance.void(net.db, uid, manager, int(page.partition(":")[2]))
@@ -311,6 +324,19 @@ async def navigate(call: CallbackQuery, net, username, bot, manager):
                 page = "leads"
         except (ValueError, OverflowError, IndexError) as exc:
             return await call.answer(str(exc)[:160], show_alert=True)
+    if page in ("marketkey", "marketsync"):
+        if uid != manager or call.message.chat.id != uid:
+            return await call.answer("Нет доступа", show_alert=True)
+        await call.answer()
+        if page == "marketkey":
+            return await market_vault.prompt(call.message, net.db, uid, manager)
+        try:
+            await leased.sync(net.db)
+        except ValueError:
+            return await call.message.answer(
+                "Не удалось обновить аренды. Проверь подключение Marketapp."
+            )
+        return await call.message.answer(leased.report(net.db))
     if page.startswith("connect:"):
         try:
             await connections.select_slot(net.db, uid, manager, page.partition(":")[2])

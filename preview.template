@@ -7,7 +7,7 @@ section button.primary img{filter:none}
 section button{min-width:0;overflow-wrap:anywhere}
 section button.price{color:#74b9ff;font-variant-numeric:tabular-nums}
 @media(prefers-color-scheme:light){section button.price{color:#195fa4}}
-</style>
+section button.danger{background:#b73640;color:white} section button.danger img{filter:none}</style>
 <main><nav><button onclick="selectRole(3)">Участник</button><button onclick="selectRole(4)">Партнёр</button><button onclick="selectRole(2)">Помощник</button><button onclick="selectRole(1)">Владелец</button></nav>
 <header><img src="solik-phone.png"><div><b>Солик</b><br><small>бот</small></div></header>
 <article><img src="solik.png"><p id="copy"></p></article><div id="buttons"></div><footer>Демо · Данные вымышлены, отправка отключена</footer></main>
@@ -40,6 +40,7 @@ if(id.startsWith('club:watch:')){watching=Number(id.split(':')[2]);id='club:list
 if(id==='club:list')id+=watching
 if(['club:names','club:market'].includes(id))id+=':0:0:'+id.slice(5)+':'
 
+if(['marketkey','marketsync'].includes(id)){alert('Демо · ввод ключей и синхронизация отключены');return}
 if(id.startsWith('connect:')){alert('Демо · проверка токенов доступна только в боте');return}
 if(['on','off'].includes(id)){enabled=Number(id==='on');id='home'}
 let [text,art,rows]=pages[''+user+enabled+id]||['Демонстрация перехода в Telegram','solik',[[['В меню','home']]]];

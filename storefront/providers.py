@@ -39,7 +39,7 @@ def check_tx(t, address):
 
 class Provider:
     def __init__(self):
-        self.bps = int(os.getenv("STARS_MARKUP_BPS", "1500"))
+        self.bps = int(os.getenv("STARS_MARKUP_BPS", "500"))
         self.fee = nano(os.getenv("NETWORK_TON", "0.05"))
         self.reserve = nano(os.getenv("WALLET_RESERVE", "0.5"))
         self.limit = nano(os.getenv("MAX_ORDER_TON", "5"))

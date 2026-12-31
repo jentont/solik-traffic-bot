@@ -4,7 +4,7 @@ import asyncio
 from collections import OrderedDict
 from dataclasses import dataclass
 from decimal import Decimal
-import os
+import market_vault
 import re
 import secrets
 import time
@@ -193,8 +193,8 @@ def listing(kind, batch, days=0, page=0, batch_id="", query=""):
     return text, rows
 
 
-async def market(kind, args, filters=False):
-    token = os.getenv("MARKETAPP_TOKEN")
+async def market(kind, args, filters=False, *, db=None):
+    token = market_vault.token(db)
     if not token:
         title = "NFT-юзернеймы" if kind == "names" else "NFT-подарки"
         return f"<b>{title}</b>\n\nКаталог Marketapp пока не подключён.", [

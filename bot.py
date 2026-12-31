@@ -4,6 +4,7 @@ from pathlib import Path
 load_dotenv(Path(__file__).with_name(".env"), encoding="utf-8-sig")
 import checkout
 import icons
+import market_vault
 import connections
 import rewards
 import rotation
@@ -23,6 +24,7 @@ from aiogram.types import InlineKeyboardMarkup, Message
 
 from network import Network
 from storage import manager_id, database_path, setup_team
+import mirrors
 from menu import router, menu, destination, banner
 import games
 import scouts
@@ -30,6 +32,7 @@ import club
 import contests, contest_bot
 
 dp = Dispatcher()
+dp.message.outer_middleware(market_vault.protect_input)
 dp.message.outer_middleware(contest_bot.observe)
 
 
@@ -230,6 +233,9 @@ async def handle(
                     message, banner(page), text, kb, "HTML" if page == "home" else None
                 )
                 return
+            if cmd == "start" and args == "premium":
+                text, rows = club.premium()
+                return await message.answer(text, reply_markup=club.with_home(rows))
             if cmd == "start" and args:
                 post = net.db.execute(
                     "SELECT event FROM posts WHERE token=? AND sent=1", (args,)
@@ -466,6 +472,7 @@ async def helpdesk(
     await message.answer("Ответ отправлен.")
 
 
+dp.include_router(mirrors.router)
 dp.include_router(club.router)
 dp.include_router(scouts.router)
 dp.include_router(contest_bot.router)
@@ -513,6 +520,7 @@ async def main():
         path = database_path(checkout.sandbox())
         print(f"База Солика · {path}", flush=True)
         net = Network(path)
+        net.can_manage_bots = bool(profile.can_manage_bots)
         setup_team(net.db)
         if icons.enabled():
             try:
@@ -520,6 +528,9 @@ async def main():
             except asyncio.TimeoutError:
                 print("Emoji check timed out", flush=True)
             await startup_silver(bot, profile.username)
+        shops = asyncio.create_task(
+            mirrors.worker(bot, net.db, manager_id(), profile.username)
+        )
         releases = asyncio.create_task(club.worker(bot, net.db, manager_id()))
         referee = asyncio.create_task(contest_bot.worker(bot, net.db, manager_id()))
         payout = asyncio.create_task(rewards.worker(bot, net))
@@ -534,13 +545,14 @@ async def main():
                 handle_as_tasks=False,
             )
         finally:
+            shops.cancel()
             releases.cancel()
             referee.cancel()
             payout.cancel()
             worker.cancel()
             launcher.cancel()
             await asyncio.gather(
-                worker, launcher, payout, referee, releases, return_exceptions=True
+                worker, launcher, payout, referee, releases, shops, return_exceptions=True
             )
             net.db.close()
 

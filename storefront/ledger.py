@@ -8,6 +8,7 @@ import re
 
 NANO = 10**9
 CENT = NANO // 100
+MIRROR_BPS = 500
 
 
 def nano(value):
@@ -40,6 +41,9 @@ def open_db(path):
     CREATE TABLE IF NOT EXISTS buyers(uid TEXT PRIMARY KEY, balance INTEGER NOT NULL DEFAULT 0 CHECK(balance>=0));
     CREATE TABLE IF NOT EXISTS deposits(id TEXT PRIMARY KEY, uid TEXT,kind TEXT, amount INTEGER,created INTEGER,invoice TEXT UNIQUE,url TEXT,proof TEXT UNIQUE);
     CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,uid TEXT,recipient TEXT,name TEXT,qty INTEGER,cost INTEGER,charge INTEGER,expires INTEGER,state TEXT,tx TEXT UNIQUE);
+    CREATE TABLE IF NOT EXISTS mirror_rates(bot INTEGER PRIMARY KEY,owner INTEGER,username TEXT,markup INTEGER,updated INTEGER);
+    CREATE TABLE IF NOT EXISTS mirror_sales(ref TEXT PRIMARY KEY,bot INTEGER,owner INTEGER,markup INTEGER,base INTEGER,margin INTEGER);
+    CREATE INDEX IF NOT EXISTS mirror_owner ON mirror_sales(bot,owner);
     CREATE TABLE IF NOT EXISTS order_dates(ref TEXT PRIMARY KEY,submitted INTEGER);
     CREATE TRIGGER IF NOT EXISTS track_submit AFTER UPDATE OF state ON orders WHEN NEW.state='submitted' BEGIN
         INSERT OR IGNORE INTO order_dates VALUES(NEW.id,unixepoch());
@@ -66,13 +70,31 @@ def credit(db, ref, amount, proof):
         return True
 
 
-def quote(db, uid, target, name, qty, cost, bps):
+def quote(db, uid, target, name, qty, cost, bps, mirror=""):
     ref = secrets.token_hex(12)
-    total = price(cost, bps)
+    total = price(cost, MIRROR_BPS if mirror else bps)
     with db:
         db.execute(
             "UPDATE orders SET state='expired' WHERE uid=? AND state='quote'", (uid,)
         )
+        if mirror:
+            if not isinstance(mirror, str) or not re.fullmatch(
+                "[1-9][0-9]{0,15}", mirror
+            ):
+                raise ValueError("Проверь ссылку витрины.")
+            row = db.execute(
+                "SELECT owner,markup FROM mirror_rates WHERE bot=? AND updated>unixepoch()-300",
+                (mirror,),
+            ).fetchone()
+            if not row:
+                raise ValueError("Витрина временно недоступна.")
+            owner, markup = row
+            base = total
+            total = price(base, markup * 100)
+            db.execute(
+                "INSERT INTO mirror_sales VALUES(?,?,?,?,?,?)",
+                (ref, int(mirror), owner, markup, base, total - base),
+            )
         db.execute(
             "INSERT INTO orders VALUES(?,?,?,?,?,?,?,?, 'quote',NULL)",
             (ref, uid, target, name, qty, cost, total, now() + 120),
@@ -88,6 +110,13 @@ def reserve(db, uid, ref):
         ).fetchone()
         if not o:
             raise ValueError("Цена устарела или заказ уже принят. Обнови расчёт.")
+        if db.execute(
+            """SELECT 1 FROM mirror_sales s WHERE s.ref=? AND NOT EXISTS
+                (SELECT 1 FROM mirror_rates m WHERE m.bot=s.bot AND m.owner=s.owner
+                AND m.updated>unixepoch()-300)""",
+            (ref,),
+        ).fetchone():
+            raise ValueError("Витрина временно недоступна.")
         if not db.execute(
             "UPDATE buyers SET balance=balance-? WHERE uid=? AND balance>=?",
             (o["charge"], uid, o["charge"]),

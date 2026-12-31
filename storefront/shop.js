@@ -1,3 +1,4 @@
+const mirror=new URLSearchParams(location.search).get('mirror')||''
 const el=id=>document.getElementById(id)
 const ton=v=>(v/1e9).toFixed(9).replace(/\.?0+$/,'')+' TON'
 const line=(box,tag,text)=>{const a=document.createElement(tag);a.textContent=text;box.append(a);return a}
@@ -67,7 +68,7 @@ for(const n of [50,100,250,500,1000,2500]){
 el('target').oninput=el('qty').oninput=invalidate
 bind('quote',async()=>{
  invalidate()
- offer=await api('quote',{target:el('target').value,qty:el('qty').value})
+ offer=await api('quote',{mirror,target:el('target').value,qty:el('qty').value})
  el('offer').textContent=offer.name+' (@'+offer.recipient+') · '+offer.qty+' ⭐ за '+ton(offer.charge)+'. Цена действует 2 минуты.'
  el('confirm').hidden=false
 })

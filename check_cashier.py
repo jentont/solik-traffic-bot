@@ -41,7 +41,7 @@ with subprocess.Popen(
             t.screenshot(path="../Solik-web-demo.png", full_page=True)
             t.click("#buy")
             t.wait_for_selector("text=Тест завершён")
-            assert t.locator("#balance").inner_text() == "2.82 TON"
+            assert t.locator("#balance").inner_text() == "2.84 TON"
             t.click("#exit")
             t.fill("#access", key)
             t.click("#enter")

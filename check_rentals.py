@@ -19,6 +19,10 @@ with sync_playwright() as p:
             t.get_by_text(label, exact=True).first.click()
 
         check_width()
+        click("Создать своего бота")
+        check_width()
+        assert t.get_by_text("Создать бота в Telegram", exact=True).count() == 1
+        click("В меню")
         click("Аренда NFT")
         check_width()
         click("Юзернеймы")
@@ -35,7 +39,13 @@ with sync_playwright() as p:
         check_width()
         click("Сообщить, когда освободится")
         click("Отключить уведомления")
-        click("Lol Pop")
+        click("Юзернеймы · 3 свободно · 3 000 S")
+        click("@frost_demo")
+        check_width()
+        assert t.get_by_text("Арендовать · 3 000 S / 24 ч", exact=True).count() == 1
+        click("К списку")
+        click("Все коллекции")
+        click("Lol Pop · 2/2")
         click("Lol Pop #759")
         check_width()
         click("В меню")
