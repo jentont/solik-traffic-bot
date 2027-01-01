@@ -1,4 +1,4 @@
-"""Daily prices in S. Marketapp model floor is in nanoton."""
+"""Daily prices in S. Model floor is in nanoton."""
 
 import re, asyncio, aiohttp, logging
 from decimal import Decimal

@@ -21,7 +21,7 @@
 
 Заказ переводится из quote в queued при списании, до подписи возможен автоматический возврат на баланс. Статус submitted означает отправку транзакции с хешем, он не подтверждает зачисление Stars конечному получателю. В случае review повтор запрещён до ручной проверки по кошельку и у поставщика. Отдельной автоматической сверки доставки Stars нет. Поддержка принимает номер заказа, сверка выполняется оператором на сервере.
 
-Документация — [Marketapp](https://api.marketapp.org/docs/), [Crypto Pay](https://help.send.tg/en/articles/10279948-crypto-pay-api), [TON Center](https://toncenter.com/api/v3/).
+Документация — [API аренды](https://api.marketapp.org/docs/), [Crypto Pay](https://help.send.tg/en/articles/10279948-crypto-pay-api), [TON Center](https://toncenter.com/api/v3/).
 
 
 Наценка основного магазина задаётся через STARS_MARKUP_BPS.

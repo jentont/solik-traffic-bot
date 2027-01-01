@@ -339,7 +339,7 @@ def lot(db, u, item, source="group", *, owner=None):
         details = (
             "Подключи Fragment, назначь имя своему профилю и нажми «Проверить назначение». После проверки начнутся сутки. Снятие имени проверяет владелец."
             if handle
-            else f'<a href="https://t.me/nft/{slug}">Посмотреть подарок</a>\n\n1. Подтверди Telegram в Marketapp один раз.\n2. Нажми «Арендовать». Если профиль уже подключён, начни с этого шага.\n\nПодарок появится в профиле на 24 часа. Потом он вернётся в каталог автоматически.'
+            else f'<a href="https://t.me/nft/{slug}">Посмотреть подарок</a>\n\n1. Один раз подтверди привязку Telegram к сервису аренды.\n2. Нажми «Арендовать». Если профиль уже подключён, начни с этого шага.\n\nПодарок появится в профиле на 24 часа. Потом он вернётся в каталог автоматически.'
         )
         rows = [] if handle else [[key("Подключить Telegram", f"link:{item}")]]
         rows.append(
@@ -424,7 +424,7 @@ async def commands(message, command, net, manager, username, bot):
                 raise ValueError("Сначала заверши возвраты подарков.")
             await leased.api("tg/disconnect/", leased.customer(u), db=db)
             return await message.answer(
-                "Вход в Marketapp отключён. Срок текущей аренды не изменился."
+                "Привязка к сервису аренды отключена. Срок текущей аренды не изменился."
             )
         if u != manager:
             return
@@ -435,10 +435,10 @@ async def commands(message, command, net, manager, username, bot):
             n = await leased.sync(db)
             free = [row for row in inventory(db) if not row[3]]
             names = sum(row[1].startswith("@") for row in free)
-            text = (f"Marketapp · распознано аренд {n}\n"
+            text = (f"Найдено аренд · {n}\n"
                     f"В каталоге свободно · подарков {len(free)-names}, юзернеймов {names}\n")
             if not n:
-                text += "Проверь, что ключ Marketapp в «Подключениях» создан для кошелька с арендой.\n"
+                text += "Проверь, что ключ сервиса аренды в «Подключениях» создан для кошелька с арендой.\n"
             entries = db.execute("SELECT COUNT(*) FROM sol_points WHERE uid=?", (u,)).fetchone()[0]
             text += f"Твой баланс · {points(balance(db,u))} S · операций {entries}\n\n"
             rows = [[premium_button(text="Подключения",callback_data="menu:connections")]]
@@ -477,7 +477,7 @@ async def commands(message, command, net, manager, username, bot):
                 )
             ]
             lines += [
-                "/nftsync · мои аренды Marketapp",
+                "/nftsync · мои аренды",
                 "/nftadd PlushPepe-123",
                 "/nftremove ID · убрать свободный лот",
                 "/nftjob номер issued после выдачи, cancel для возврата S, free после проверки отвязки",
@@ -582,8 +582,8 @@ def with_home(rows):
 
 PROMPTS = {
     "list": "Пришли название или номер подарка в ответ на это сообщение.",
-    "market": "Пришли название подарка из подборки Marketapp в ответ на это сообщение.",
-    "names": "Пришли юзернейм или его часть из подборки Marketapp в ответ на это сообщение.",
+    "market": "Пришли название подарка из каталога в ответ на это сообщение.",
+    "names": "Пришли юзернейм или его часть из каталога в ответ на это сообщение.",
 }
 _searches = {}
 

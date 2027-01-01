@@ -1,4 +1,4 @@
-"""Marketapp leases. Keep temporary inventory separate from outright ownership."""
+"""NFT leases. Keep temporary inventory separate from outright ownership."""
 
 import asyncio
 import market_vault
@@ -36,12 +36,12 @@ async def api(path, body=None, params=None, *, db=None, token=None):
     global _next_connect
     token = token or market_vault.token(db)
     if not token:
-        raise ValueError("Для подключения нужен MARKETAPP_TOKEN на сервере.")
+        raise ValueError("Для подключения нужен ключ сервиса аренды на сервере.")
     connect = path == "tg/connect/"
     if connect and time.monotonic() < max(
         _next_connect, _connect_after.get(body["customer_id"], 0)
     ):
-        raise ValueError("Marketapp ограничил новые входы. Попробуй позже.")
+        raise ValueError("Сервис аренды ограничил новые входы. Попробуй позже.")
     try:
         async with aiohttp.ClientSession(
             timeout=aiohttp.ClientTimeout(total=12)
@@ -64,26 +64,26 @@ async def api(path, body=None, params=None, *, db=None, token=None):
                     else:
                         _connect_after[body["customer_id"]] = until
                 if response.status in (401, 403):
-                    raise Refusal("Проверь токен Marketapp и доступ к API аренды.")
+                    raise Refusal("Проверь токен сервиса аренды и доступ к API аренды.")
                 if response.status in (400, 429):
                     raise Refusal(
-                        "Marketapp отклонил запрос. Проверь подключение или повтори позже."
+                        "Сервис аренды отклонил запрос. Проверь подключение или повтори позже."
                     )
                 if response.status != 200:
-                    raise ValueError("Marketapp не подтвердил операцию.")
+                    raise ValueError("Сервис аренды не подтвердил операцию.")
                 result = await response.json()
                 if not isinstance(result, dict):
-                    raise ValueError("Неожиданный ответ Marketapp.")
+                    raise ValueError("Неожиданный ответ сервиса аренды.")
                 return result
     except (TimeoutError, aiohttp.ClientError) as exc:
-        raise ValueError("Marketapp не ответил. Попробуй позже.") from exc
+        raise ValueError("Сервис аренды не ответил. Попробуй позже.") from exc
 
 
 def parse_item(obj):
     name = str(obj["nft_name"]).strip()
     address = obj["nft_address"]
     if not isinstance(address, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{48}", address):
-        raise ValueError("Marketapp вернул некорректный адрес.")
+        raise ValueError("Сервис аренды вернул некорректный адрес.")
     gift = re.fullmatch(r"([a-zA-Z '’]+)\s*[#-]([1-9]\d{0,10})", name)
     if gift:
         slug = re.sub("[^A-Za-z]", "", gift[1]) + "-" + gift[2]
@@ -207,7 +207,7 @@ async def open_all(db,uid):
 
 def report(db, *, handles_only=False):
     lines = [
-        "Marketapp · время МСК",
+        "Сервис аренды · время МСК",
         "/nftreturn — подключить профиль для возврата подарков",
         "/nftopen all — открыть доступные за S",
         "/nftopen 1 2 3 — открыть выбранные",
@@ -303,7 +303,7 @@ async def connect(db, uid, item, check=False):
             or parsed.netloc != "t.me"
             or not parsed.path.startswith("/oauth")
         ):
-            raise ValueError("Marketapp вернул неизвестную ссылку.")
+            raise ValueError("Сервис аренды вернул неизвестную ссылку.")
         rows.append([InlineKeyboardButton(text="Подтвердить в Telegram", url=url)])
         if len(url) <= 256:
             rows.append(
@@ -315,7 +315,7 @@ async def connect(db, uid, item, check=False):
             )
     rows.append([key("Проверить привязку", f"linked:{item}")])
     return (
-        "Подтверди вход для Marketapp через Telegram и нажми «Проверить привязку». "
+        "Подтверди вход в сервис аренды через Telegram и нажми «Проверить привязку». "
         "Ссылку никому не пересылай. Боту не нужны пароли и коды. Отключить вход — /nftunlink."
     ), rows
 

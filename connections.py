@@ -109,7 +109,7 @@ def screen(section, db, key):
             "SELECT COUNT(*) FROM sol_leases WHERE available=1 AND expires>unixepoch()"
         ).fetchone()[0]
         return (
-            f"<b>Marketapp</b> · {market_vault.status(db)}\n\nДоступные аренды · {count}\n"
+            f"<b>Аренда NFT</b> · {market_vault.status(db)}\n\nДоступные аренды · {count}\n"
             "Здесь хранится только зашифрованный API-токен аренды. Значение нельзя посмотреть в панели.\n\n"
             "Список лотов — /nftsync\nПрофиль возврата — /nftreturn",
             [
@@ -128,7 +128,7 @@ def screen(section, db, key):
             f"<b>Подключения</b>\n\n@send · {selected}\nTonkeeper · {short}\n\nПроверка настроек без списаний. Автовыдача настраивается на сервере.",
             [
                 [
-                    key("Ключ Marketapp", "marketcfg").model_copy(
+                    key("Ключ аренды", "marketcfg").model_copy(
                         update={"style": "danger"}
                     )
                 ],

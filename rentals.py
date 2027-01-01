@@ -127,7 +127,7 @@ async def fetch(kind, token, batch_id):
                 allow_redirects=False,
             ) as response:
                 if response.status != 200:
-                    raise ValueError("Marketapp временно недоступен.")
+                    raise ValueError("Каталог временно недоступен.")
                 data = await response.json()
         if not isinstance(data, dict) or not isinstance(data.get("items"), list):
             raise ValueError("Не удалось загрузить каталог.")
@@ -156,7 +156,7 @@ def listing(kind, batch, days=0, page=0, batch_id="", query=""):
     ]
     page = max(0, min(page, (len(selected) - 1) // SIZE))
     title = "NFT-юзернеймы" if kind == "names" else "NFT-подарки"
-    text = f"<b>{title}</b> · Marketapp\nЦена за сутки в TON · срок в днях\n\n{DURATIONS[days]}"
+    text = f"<b>{title}</b>\nЦена за сутки в TON · срок в днях\n\n{DURATIONS[days]}"
     if query:
         text += f" · поиск «{query}»"
     text += f" · {len(selected)} из {len(batch.items)}"
@@ -205,7 +205,7 @@ async def market(kind, args, filters=False, *, db=None):
     token = market_vault.token(db)
     if not token:
         title = "NFT-юзернеймы" if kind == "names" else "NFT-подарки"
-        return f"<b>{title}</b>\n\nКаталог Marketapp пока не подключён.", [
+        return f"<b>{title}</b>\n\nКаталог пока не подключён.", [
             [key("К типу аренды", "rental")]
         ]
     d, page, batch_id, query = args or ("0", "0", kind, "")
@@ -217,7 +217,7 @@ async def market(kind, args, filters=False, *, db=None):
     try:
         batch = await fetch(kind, token, batch_id)
     except (TimeoutError, aiohttp.ClientError, ValueError):
-        return "Не удалось обновить список Marketapp. Попробуй открыть его заново.", [
+        return "Не удалось обновить список. Попробуй открыть его заново.", [
             [key("Обновить", kind)],
             [key("К типу аренды", "rental")],
         ]

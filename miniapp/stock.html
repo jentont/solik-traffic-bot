@@ -4,7 +4,7 @@
 <style>body{background:#101113;color:white;font:16px/1.5 system-ui;margin:28px auto;padding:0 20px;max-width:460px}p{color:#bdc1ca}button#pay{width:100%;margin-top:24px;padding:16px;border:none;border-radius:16px;font:bold 16px system-ui;background:#83e5b3}#pay:disabled{opacity:.5}</style>
 <script src="https://telegram.org/js/telegram-web-app.js?59"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tonconnect/ui@2.3.1/dist/tonconnect-ui.min.js" crossorigin="anonymous" integrity="sha384-ZqVFXowtibZWJZD+nWWr9s7cmRPacaLPRGmYIEvZe7+uynrdYoMm/YjibekrRZ61"></script>
-<h1>Аренда на 30 дней</h1><p>Подключи кошелёк Marketapp из /tonaddress. Сверь сумму и комиссию с подборкой в боте.</p>
+<h1>Аренда на 30 дней</h1><p>Подключи кошелёк, указанный в /tonaddress. Сверь сумму и комиссию с подборкой в боте.</p>
 <div id="connect"></div><button id="pay" disabled>Открыть кошелёк</button>
 <p id="info" role="status">Ожидаю подключения…</p>
 <script>
@@ -23,7 +23,7 @@ pay.onclick=async()=>{
  const tx=await (await fetch('/rent/api/stock',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({auth:tg.initData,ref:new URLSearchParams(location.search).get('ref'),wallet:ui.account.address})})).json();
  if(tx.error)throw Error();
  await ui.sendTransaction(tx);
- info.textContent='Запрос отправлен. Бот проверит каждую аренду в Marketapp и сообщит о публикации.';
+ info.textContent='Запрос отправлен. Бот проверит каждую аренду и сообщит о публикации.';
  }catch{info.textContent='Подписание не подтверждено. Проверь кошелёк и список аренд перед новым подбором.'}
 };
 </script></html>

@@ -318,7 +318,7 @@ async def navigate(call: CallbackQuery, net, username, bot, manager):
                 return await call.message.answer(await leased.open_all(net.db,uid))
         except ValueError:
             return await call.message.answer(
-                "Не удалось обновить аренды. Проверь подключение Marketapp."
+                "Не удалось обновить аренды. Проверь подключение сервиса аренды."
             )
         return await call.message.answer(leased.report(net.db))
     if page.startswith("connect:"):

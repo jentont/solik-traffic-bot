@@ -112,9 +112,9 @@ async def panel(db, owner, page):
     rows = []
     if page == "stock:sync":
         total = await leased.sync(db)
-        text += f"\nMarketapp · {total} аренд\n"
+        text += f"\nНайдено аренд · {total}\n"
         if not total:
-            text += "Проверь, что ключ Marketapp выпущен для кошелька, с которого ты арендовал подарок."
+            text += "Проверь, что ключ сервиса аренды выпущен для кошелька, с которого ты арендовал подарок."
         else:
             text += leased.report(db)[:640]
             rows.append([button("Открыть все подходящие подарки", ":open")])
@@ -183,9 +183,9 @@ async def panel(db, owner, page):
                         ]
                     )
                 else:
-                    text += "\nВыбери 30 дней на Marketapp и проверь скидку. Для общей подписи нужны RENT_ORIGIN и /tonaddress."
+                    text += "\nВыбери срок 30 дней и проверь скидку. Для общей подписи нужны RENT_ORIGIN и /tonaddress."
                     rows.append(
-                        [button("Открыть лоты на Marketapp", ":links:" + batch)]
+                        [button("Открыть лоты", ":links:" + batch)]
                     )
             else:
                 text += (
@@ -211,7 +211,7 @@ async def panel(db, owner, page):
             (owner,),
         ).fetchone()[0]
         if pending:
-            text += f"\nОжидают подтверждения Marketapp · {pending}"
+            text += f"\nОжидают подтверждения · {pending}"
         rows = [
             [button(ton(n * 10**6) + " TON", ":scan:" + str(n)) for n in pair]
             for pair in [(300, 550), (800, 1100)]
@@ -368,7 +368,7 @@ def launch(db, uid, page, message):
             await message.answer(
                 str(exc)
                 if isinstance(exc, leased.Refusal)
-                else "Проверь /nftreturn, подключение Marketapp и актуальность подборки. Повтори поиск."
+                else "Проверь /nftreturn, подключение сервиса аренды и актуальность подборки. Повтори поиск."
             )
 
     if page.startswith("stock:scan:") and tasks:

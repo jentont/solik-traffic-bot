@@ -1,4 +1,4 @@
-"""Encrypted Marketapp credential for the Solik rental service."""
+"""Encrypted API credential for the Solik rental service."""
 
 import base64
 import os
@@ -9,7 +9,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from aiogram.exceptions import TelegramAPIError
 from aiogram.types import ForceReply
 
-PROMPT = "Ключ Marketapp · только для владельца"
+PROMPT = "Ключ аренды · только для владельца"
 
 
 def setup(db):
@@ -42,7 +42,7 @@ def token(db):
             return cipher(row[0]).decrypt(row[1]).decode("ascii")
         except (InvalidToken, ValueError, TypeError):
             raise ValueError(
-                "Не удалось расшифровать ключ Marketapp. Введи его заново."
+                "Не удалось расшифровать ключ аренды. Введи его заново."
             ) from None
     return os.getenv("MARKETAPP_TOKEN", "").strip()
 
@@ -69,7 +69,7 @@ async def store(db, uid, owner, value):
         or " " in value
         or not 12 <= len(value) <= 2048
     ):
-        raise ValueError("Пришли только API-токен Marketapp.")
+        raise ValueError("Пришли только API-токен сервиса аренды.")
     salt = secrets.token_bytes(16)
     sealed = cipher(salt).encrypt(value.encode("ascii"))
     records = await snapshot(value)
@@ -82,7 +82,7 @@ async def store(db, uid, owner, value):
         and db.execute("""SELECT 1 FROM sol_jobs j JOIN sol_leases l ON l.item=j.item
                                   WHERE state IN ('pending','active','verify')""").fetchone()
     ):
-        raise ValueError("Сначала заверши действующие аренды Marketapp.")
+        raise ValueError("Сначала заверши действующие аренды NFT.")
     with db:
         db.execute("INSERT OR REPLACE INTO sol_secret VALUES(1,?,?)", (salt, sealed))
         if not same:
@@ -97,13 +97,13 @@ async def store(db, uid, owner, value):
 async def prompt(message, db, uid, owner, slot="market"):
     if message.chat.type != "private" or uid != owner or message.chat.id != uid:
         raise ValueError("Нет доступа.")
-    label={"main":"@send · основной","backup":"@send · резервный","market":"Marketapp"}[slot]
-    source="с https://marketapp.org/api-token" if slot=="market" else "из Crypto Pay"
+    label={"main":"@send · основной","backup":"@send · резервный","market":"аренды"}[slot]
+    source="из кабинета сервиса аренды" if slot=="market" else "из Crypto Pay"
     sent = await message.answer(
         f"Ключ {label} · только для владельца\n\nОтветь на это сообщение API-токеном {source} в течение 3 минут. "
         "Бот удалит ответ перед проверкой. Telegram получит текст сообщения. Если не хочешь передавать ключ в чат, используй переменные окружения на сервере. "
         "Не отправляй сид-фразу или коды. Отмена — /cancel.",
-        reply_markup=ForceReply(input_field_placeholder="API-токен Marketapp"),
+        reply_markup=ForceReply(input_field_placeholder="API-токен"),
         protect_content=True,
         disable_web_page_preview=True,
     )
@@ -131,7 +131,9 @@ async def protect_input(handler, event, data):
     ).fetchone()
     reply = event.reply_to_message
     matches = bool(row and reply and reply.message_id == row[0])
-    old = bool(reply and (reply.text or "").startswith((PROMPT,"Ключ @send ·")))
+    # Protect replies to expired prompts, including those from previous versions.
+    first_line = (reply.text or "").partition("\n")[0] if reply else ""
+    old = first_line.startswith("Ключ ") and first_line.endswith(" · только для владельца")
     if event.text.startswith("/") and not matches and not old:
         if row:
             with db:
@@ -181,5 +183,5 @@ async def protect_input(handler, event, data):
             "Ключ не изменён. Проверь токен, доступ к арендам и наличие незавершённых выдач."
         )
     return await event.answer(
-        f"Ключ Marketapp проверен и зашифрован. Найдено аренд · {count}. Управление — /nftsync."
+        f"Ключ аренды проверен и зашифрован. Найдено аренд · {count}. Управление — /nftsync."
     )
