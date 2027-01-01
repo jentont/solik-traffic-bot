@@ -154,6 +154,9 @@ class RentalTests(unittest.IsolatedAsyncioTestCase):
         )
         with patch.dict(os.environ, RENT_LIVE="1"):
             await app.verify(q, self.net)
+            self.assertFalse(q.answer.await_args.kwargs["ok"])
+            with patch.object(app.availability, "FREE_ONLY", False):
+                await app.verify(q, self.net)
         self.assertEqual(self.row()["state"], "checkout")
         msg = SimpleNamespace(
             successful_payment=q, from_user=q.from_user, answer=AsyncMock()

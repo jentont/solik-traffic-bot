@@ -3,6 +3,7 @@
 import asyncio, os, re, secrets, time
 from datetime import datetime
 import aiohttp
+import availability
 import leased, market_vault, stock, fragment_link
 from aiogram.types import ForceReply
 from cards import show_card
@@ -651,6 +652,8 @@ async def click(call, net, bot, username, manager):
     register(db, u)
     _searches.pop(u,None)
     _, a, *v = call.data.split(":")
+    if availability.FREE_ONLY and (a in CATEGORIES or a in {"flt","premium","invoice","rental"} or (a=="find" and v and v[0]!="list")):
+        a, v = "free", []
     rows = []
     try:
         if a == "watch":
@@ -726,7 +729,7 @@ async def click(call, net, bot, username, manager):
                     if a == "daily"
                     else ""
                 )
-                + f"Баланс · {points(balance(db, u))} S\n\nПобеждай в играх · сумма S указана в каждом раунде.\n\nДобавь @{username} в био и забирай бонус раз в день по Москве. Без NFT · 10 S, с 1–4 видимыми NFT · 25 S, с 5 и больше · 50 S.\n\nВидео о Солике · /tiktok ссылка\nСумму определяет владелец после проверки.\n\nПривязка профиля сайта · /pair"
+                + f"Баланс · {points(balance(db, u))} S\n\nПобеждай в играх · сумма S указана в каждом раунде.\n\nДобавь @{username} в био и забирай бонус раз в день по Москве. Без NFT · 10 S, с 1–4 видимыми NFT · 25 S, с 5 и больше · 50 S.\n\nВидео о Солике · /tiktok ссылка\nСумму определяет владелец после проверки."
             )
             rows = [
                 [premium_button(text="Игры за S", callback_data="menu:events")],
@@ -806,6 +809,8 @@ async def click(call, net, bot, username, manager):
 @router.pre_checkout_query(F.invoice_payload.startswith("premium_"))
 async def verify(pre_checkout_query, net, bot):
     q = pre_checkout_query
+    if availability.FREE_ONLY:
+        return await q.answer(ok=False,error_message=availability.NOTICE)
     ok = False
     if (
         os.getenv("PREMIUM_SALES") == "1"

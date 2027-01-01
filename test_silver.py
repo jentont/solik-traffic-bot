@@ -55,11 +55,8 @@ class SilverTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(icons.coin(), text)
         self.assertIn('emoji-id="1000"', club.silver_text("2 000 S"))
         for row, col, name in [
-            (1, 0, "nft"),
             (0, 0, "gift"),
-            (3, 1, "coin"),
-            (2, 1, "premium"),
-            (2, 0, "star"),
+            (1, 1, "coin"),
         ]:
             self.assertEqual(
                 markup.inline_keyboard[row][col].icon_custom_emoji_id,

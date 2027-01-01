@@ -3,6 +3,7 @@ from pathlib import Path
 
 load_dotenv(Path(__file__).with_name(".env"), encoding="utf-8-sig")
 import checkout
+import availability
 import icons
 import market_vault
 import connections
@@ -103,7 +104,7 @@ async def emoji_check(message: Message, bot: Bot, manager: int, username: str):
                         inline_keyboard=[
                             [
                                 premium_button(
-                                    text="Купить звёзды", callback_data="menu:stars"
+                                    text="Бесплатные NFT", callback_data="club:free"
                                 )
                             ]
                         ]
@@ -239,6 +240,9 @@ async def handle(
                     message, banner(page), text, kb, "HTML" if page == "home" else None
                 )
                 return
+            if availability.FREE_ONLY and cmd == "start" and args in ("rent","premium","stars","free"):
+                text,rows=club.free_menu()
+                return await show_card(message,"solik",text,club.with_home(rows),"HTML")
             if cmd=="start" and args=="rent":
                 text,rows=club.rental()
                 return await message.answer(text,reply_markup=club.with_home(rows),parse_mode="HTML")
@@ -478,7 +482,8 @@ dp.include_router(rent_app.router)
 dp.include_router(club.router)
 dp.include_router(contest_bot.router)
 dp.include_router(rewards.router)
-dp.include_router(checkout.router)
+if not availability.FREE_ONLY:
+    dp.include_router(checkout.router)
 dp.include_router(operations.router)
 dp.include_router(forms.router)
 dp.include_router(router)
@@ -522,6 +527,9 @@ async def main():
         print(f"База Солика · {path}", flush=True)
         net = Network(path)
         setup_team(net.db)
+        if availability.FREE_ONLY and not checkout.sandbox():
+            import solik_profile
+            await solik_profile.apply(bot,profile,net.db)
         await captcha.commands(bot,manager_id())
         if icons.enabled():
             try:

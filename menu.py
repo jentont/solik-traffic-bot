@@ -5,6 +5,7 @@ import leased
 from icons import coin
 import contests
 import checkout
+import availability
 import connections
 import rewards
 import headquarters as hq
@@ -43,8 +44,6 @@ ITEMS = {
     "heart": "Сердце",
 }
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
-import os
-import re
 import time
 from aiogram import F, Router
 from aiogram.types import (
@@ -65,6 +64,8 @@ def menu(page, net, uid, username, owner=0, name="друг"):
     def key(label, tab):
         return premium_button(text=label, callback_data="menu:" + tab)
 
+    if availability.FREE_ONLY and page in {"stars","balance","topup","topup_help","gifts"}:
+        page="services"
     rows = []
     db = net.db
     enabled = bool(db.execute("SELECT 1 FROM alerts WHERE uid=?", (uid,)).fetchone())
@@ -79,8 +80,6 @@ def menu(page, net, uid, username, owner=0, name="друг"):
         )
         rows = [
             [club.key("БЕСПЛАТНО НФТ","free").model_copy(update={"style":"success"})],
-            [club.key("Аренда NFT","rental")],
-            [key("Купить звёзды","stars"),club.key("Premium","premium")],
             [club.key("Мои NFT","mine"),club.key("Заработать S","earn")],
             [key("Раздачи","events"),key("Профиль","profile")],
             [key("Помощь","helpdesk")],
@@ -94,23 +93,15 @@ def menu(page, net, uid, username, owner=0, name="друг"):
         rows = [
             [key("Мои призы","prizes"), key("Мои заявки","orders")],
             [key("Отключить напоминания" if enabled else "Напоминать о раздачах","off" if enabled else "on")],
-            [key("Услуги","services"), key("Правила и возвраты","terms")],
+            [key("Правила и возвраты","terms")],
         ]
     elif hq.is_panel(page):
         text, rows = hq.screen(page, db, uid, owner, key)
     elif page == "terms":
         text = (
             "Правила и возвраты · Солик\n\n"
-            "Telegram Stars\nНа сайте выбери от 50 до 100 000 звёзд, проверь @username и цену. "
-            "Сразу после оплаты с баланса сайта заказ поступает в очередь на автоматическую выдачу через Fragment. "
-            "Срок зачисления зависит от сети TON и Telegram. Статус смотри в истории на сайте. "
-            "При сбое подготовки до отправки сумма автоматически вернётся на баланс сайта. "
-            "Заявка в чате денег не списывает.\n\n"
-            "Telegram Premium\nЕсли продажа открыта, выбери срок и проверь сумму в Stars. "
-            "Сразу после подтверждения оплаты бот отправляет подписку на твой аккаунт.\n\n"
-            "Если заказ не получен или оплата прошла дважды, не плати повторно. "
-            "Для проверки и возврата напиши сюда одним сообщением, например\n"
-            "/paysupport Заказ №123, Premium не пришёл, прошу возврат.\n\n"
+            "Аренда подарков и юзернеймов действует 24 часа. Стоимость в S указана перед подтверждением. При отмене заявки резерв вернётся на баланс.\n\n"
+            "По прошлым заказам через Fragment или Telegram Premium напиши /paysupport и номер заказа.\n"
             "Если номера нет, укажи дату, сумму и товар. Поддержка сверит оплату и выдачу "
             "и сообщит о решении и сроках возврата в этом чате. Не отправляй пароли, коды и данные карты."
         )
@@ -255,18 +246,12 @@ def menu(page, net, uid, username, owner=0, name="друг"):
             [key("Раздачи", "events"), key("Услуги", "services")],
         ]
     else:
-        text = "Все услуги Солика"
+        text = "Бесплатная аренда · 24 часа за S"
         rows = [
-            [club.key("Аренда NFT", "rental", primary=True)],
-            [club.key("Бесплатные NFT", "list")],
+            [club.key("Бесплатные NFT", "free")],
             [club.key("Заработать S", "earn"), club.key("Мои NFT", "mine")],
-            [club.key("Premium", "premium"), key("Купить звёзды", "stars")],
-            [key("Подарки", "gifts")],
-            [key("Мои заявки", "orders"), key("Поддержка", "helpdesk")],
+            [key("Правила и возвраты", "terms"), key("Поддержка", "helpdesk")],
         ]
-        name = os.getenv("TRAFFIC_EMOJI", "").lstrip("@")
-        if re.fullmatch(r"[A-Za-z0-9_]{5,32}", name):
-            rows.append([link("Создать эмодзи", name)])
     if uid==owner and page=="connections":rows.append([premium_button(text="Зеркала",callback_data="child:list")])
     if uid==owner and hq.is_panel(page):
         rows.append([premium_button(text="Назад",callback_data="menu:panel" if page!="panel" else "adm:home"),premium_button(text="В админку",callback_data="adm:home")])
@@ -279,6 +264,8 @@ def menu(page, net, uid, username, owner=0, name="друг"):
 async def navigate(call: CallbackQuery, net, username, bot, manager):
     club._searches.pop(call.from_user.id,None)
     page = call.data[5:]
+    if availability.FREE_ONLY and (page.startswith(("st:", "pick_", "buy_")) or page in {"stars","balance","topup","topup_help","gifts"}):
+        return await call.answer(availability.NOTICE, show_alert=True)
     uid = call.from_user.id
     if page == "stock" or page.startswith("stock:"):
         if uid != manager or call.message.chat.type != "private":

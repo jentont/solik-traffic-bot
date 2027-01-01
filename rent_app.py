@@ -13,6 +13,7 @@ from aiogram.types import (
 )
 from aiogram.utils.web_app import safe_parse_webapp_init_data
 from storefront.ledger import nano, fmt
+import availability
 import leased, rentals, market_vault, connections
 
 router = Router()
@@ -159,6 +160,8 @@ def take(db, ref, uid, buyer):
 @router.pre_checkout_query(F.invoice_payload.startswith("rent_"))
 async def verify(pre_checkout_query, net):
     q = pre_checkout_query
+    if availability.FREE_ONLY:
+        return await q.answer(ok=False,error_message=availability.NOTICE)
     db = orderdb(net)
     with db:
         ok = (
@@ -275,6 +278,8 @@ def create(net, bot, owner, demo=False):
         ):
             raise web.HTTPForbidden()
         action = req.match_info["action"]
+        if availability.FREE_ONLY and not demo and action != "orders":
+            return web.json_response({"error":availability.NOTICE},status=403)
         try:
             body = await req.json()
             if not demo and not site:
@@ -437,6 +442,10 @@ def create(net, bot, owner, demo=False):
 
     async def static(req):
         f = req.match_info.get("file") or "index.html"
+        if availability.FREE_ONLY and not demo and f=="index.html":
+            if req.path.startswith("/web-rent/"):
+                return web.Response(text=availability.NOTICE)
+            raise web.HTTPFound(str(req.rel_url.with_path("/free/").with_query(req.query)))
         if f == "manifest.json":
             return web.json_response(dict(url=origin(), name="Солик", iconUrl=origin()+"/rent/solik-portrait.png"), headers={"Access-Control-Allow-Origin":"*"})
         if f not in (

@@ -42,12 +42,12 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
                     _, markup = menu.menu(page, self.net, 23, "solik_demo", 1, "Ваня")
                     rows = markup.inline_keyboard
                     if page=="home":
-                        self.assertEqual([len(r) for r in rows],[1,1,2,2,2,1])
+                        self.assertEqual([len(r) for r in rows],[1,2,2,1])
                         self.assertEqual(rows[0][0].callback_data,"club:free")
                         self.assertEqual([b.style for r in rows for b in r if b.style],["success"])
                         self.assertEqual(bool(rows[0][0].icon_custom_emoji_id),mode=="1")
                     else:
-                        self.assertEqual(rows[1][0].callback_data,"club:list")
+                        self.assertEqual(rows[0][0].callback_data,"club:free")
         _, rows = rentals.rental()
         self.assertEqual(
             [b.callback_data for b in rows[0]], ["club:market", "club:names"]

@@ -15,6 +15,36 @@ class StoreTests(IsolatedAsyncioTestCase):
         self.net = Network(":memory:")
         self.addCleanup(self.net.db.close)
 
+    async def test_profile_once(self):
+        import solik_profile
+
+        bot = AsyncMock()
+        profile = SimpleNamespace(id=42, username="mirror_bot")
+        await solik_profile.apply(bot, profile, self.net.db)
+        bot.set_my_name.assert_not_awaited()
+        profile.username = "SolikStarsBot"
+        for _ in range(2):
+            await solik_profile.apply(bot, profile, self.net.db)
+        self.assertEqual(bot.set_my_name.await_count, 2)
+        bot.set_my_profile_photo.assert_awaited_once()
+
+    def test_free_only(self):
+        for page in ("home", "services", "stars", "topup", "gifts", "profile"):
+            _, kb = menu(page, self.net, 1, "demo_bot")
+            for row in kb.inline_keyboard:
+                for b in row:
+                    self.assertNotIn(
+                        b.callback_data,
+                        (
+                            "club:rental",
+                            "club:premium",
+                            "menu:stars",
+                            "menu:gifts",
+                            "menu:topup",
+                        ),
+                    )
+
+    @patch("availability.FREE_ONLY", False)
     def test_self(self):
         _, kb = menu("stars", self.net, 1, "demo_bot")
         self.assertEqual(kb.inline_keyboard[0][0].callback_data, "menu:topup")
@@ -22,6 +52,7 @@ class StoreTests(IsolatedAsyncioTestCase):
         _, kb = menu("topup", self.net, 1, "demo_bot")
         self.assertEqual(kb.inline_keyboard[0][1].url, "tg://stars_topup?balance=100")
 
+    @patch("availability.FREE_ONLY", False)
     async def test_invalid_url(self):
         msg = AsyncMock()
         msg.photo = True
