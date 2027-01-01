@@ -10,8 +10,7 @@ from aiogram.types import InlineKeyboardButton, CopyTextButton
 from rentals import DAY, key
 from operations import stamp
 
-GIFT_PRICE = 2000
-NAME_PRICE = 3000
+
 BUFFER = 120
 _sync_lock = asyncio.Lock()
 _connect_after = {}

@@ -15,11 +15,12 @@ from icons import premium_button, coin
 from operations import MSK, stamp
 
 router = Router()
-PRICE = leased.GIFT_PRICE
+import pricing
 PREM = {3: 1000, 6: 1500, 12: 2500}
 
 
 def setup(db):
+    pricing.setup(db)
     leased.setup(db)
     stock.setup(db)
     fragment_link.setup(db)
@@ -74,7 +75,7 @@ def book(db, u, item, kind, amount, *, return_owner=None):
             or (not handle and not return_owner)
         ):
             raise ValueError("Лот недоступен на полные сутки или профиль не привязан.")
-        rate = leased.NAME_PRICE if handle else PRICE
+        rate = pricing.rate(db,item)
         if (
             not row
             or row[0] < 0
@@ -216,7 +217,7 @@ def catalog(db, u, offset=0):
         free += not state
     text = (
         f"<b>Бесплатные NFT</b>\nТвой баланс · {points(balance(db, u))} S\n"
-        f"24 часа за {points(PRICE)} S · без оплаты деньгами\n\n"
+        "Цена за сутки указана у каждого лота\n\n"
     )
     if free:
         text += f"Свободно · {free}\nВыбери подарок и подтверди профиль Telegram. Через сутки подарок вернётся в каталог."
@@ -227,12 +228,12 @@ def catalog(db, u, offset=0):
     rows = []
     for name,i,n,total in list(groups.values())[offset : offset + 10]:
         label = name + (f" · {n}/{total}" if total > 1 else "")
-        button = key(label if n else label + " · занят", f"group:{i}")
+        button = key(label if n else label + " · занят", f"models:{i}")
         rows.append([gift_button(db,i,button) if n else button])
     pager(rows, len(groups), offset, 10, "list")
     if groups:
         rows.append([key("Поиск по названию", "find:list")])
-    rows.append([key(f"Юзернеймы · {handles} свободно · 3 000 S", "handles")])
+    rows.append([key(f"Юзернеймы · {handles} свободно · {points(pricing.config(db)['name'])} S", "handles")])
     rows += [
         [key("Заработать S", "earn"), key("Купить навсегда", "sale")],
         [
@@ -246,13 +247,25 @@ def catalog(db, u, offset=0):
     return text, rows
 
 
+def models(db,u,item,offset=0):
+    slug=db.execute("SELECT slug FROM sol_pool WHERE id=?",(item,)).fetchone()[0]
+    group=slug.split("-")[0].lower()
+    choices={}
+    for i,name,_,state,_ in inventory(db):
+        if name.split("-")[0].lower()==group:
+            choices.setdefault(pricing.metadata(db,i)[0],i)
+    if not any(choices):return gifts(db,u,"group",str(item))
+    rows=[[key(model or "Без модели",f"model:{i}")] for model,i in list(choices.items())[offset:offset+8]]
+    pager(rows,len(choices),offset,8,f"models:{item}")
+    return "Выбери модель",rows+[[key("Все коллекции","list")]]
+
 def gifts(db, u, mode, term="", offset=0):
     items = [r for r in inventory(db) if r[1].startswith("@") == (mode == "handles")]
     back = "list"
     route = mode + ":" + term
     if mode == "handles":
         label = "Юзернеймы"
-    elif mode == "group":
+    elif mode in ("group","model"):
         ref = db.execute(
             "SELECT slug FROM sol_pool WHERE id=?", (int(term),)
         ).fetchone()
@@ -264,6 +277,11 @@ def gifts(db, u, mode, term="", offset=0):
             for r in items
             if r[1].split("-")[0].lower() == ref[0].split("-")[0].lower()
         ]
+        if mode=="model":
+            model=pricing.metadata(db,int(term))[0]
+            items=[r for r in items if pricing.metadata(db,r[0])[0]==model]
+            from html import escape
+            label+=" · "+escape(model or "Без модели")
     else:
         if not re.fullmatch("[a-z0-9_]{0,32}", term):
             raise ValueError("Проверь название.")
@@ -276,11 +294,11 @@ def gifts(db, u, mode, term="", offset=0):
             label = "Купить навсегда"
             if term:
                 back = "sale"
-    text = f"<b>{label}</b> · {points(balance(db, u))} S\n"
+    text = f"<b>{label}</b>\nТвой баланс: {points(balance(db, u))} S\n"
     text += (
         "Цена выкупа указана у каждого подарка."
         if mode == "sale"
-        else f"Аренда на 24 часа · {points(leased.NAME_PRICE if mode == 'handles' else PRICE)} S"
+        else f"Аренда @имени на 24 часа · {points(pricing.config(db)['name'])} S" if mode=="handles" else "Цена за 24 часа указана на кнопке"
     )
     rows = []
     for i, slug, sale, state, end in items[offset : offset + 6]:
@@ -292,7 +310,7 @@ def gifts(db, u, mode, term="", offset=0):
                 + ("до " + stamp(end) + " МСК" if end else "занят")
             )
         else:
-            suffix = f" · {points(sale)} S" if mode == "sale" else ""
+            suffix = f" · {points(sale)} S" if mode == "sale" else f" · {points(pricing.rate(db,i))} S"
             rows.append(
                 [
                     gift_button(db,i,key(
@@ -301,6 +319,10 @@ def gifts(db, u, mode, term="", offset=0):
                     ))
                 ]
             )
+    if mode=="handles":
+        text+="\nПодключи Fragment, назначь @имя и подтверди назначение. С этого момента идут сутки. Снятие имени проверяет владелец."
+        if not any(not r[3] for r in items):
+            rows.append([key("Сообщить, когда освободится","watch:1")])
     if not items and mode == "handles":
         text += "\n\nСвободных юзернеймов пока нет."
     elif not items:
@@ -330,11 +352,11 @@ def lot(db, u, item, source="group", *, owner=None):
     if not r or r[3]:
         raise ValueError("Подарок уже недоступен. Обнови каталог.")
     _, slug, sale, _, _ = r
+    rate=pricing.rate(db,item)
     if leased.lease(db, item):
         if source == "sale":
             raise ValueError("Арендованный NFT нельзя купить.")
         handle = slug.startswith("@")
-        rate = leased.NAME_PRICE if handle else PRICE
         if not handle and owner == u:
             return (
                 f'<b>{title(slug)}</b> · <a href="https://t.me/nft/{slug}">Посмотреть подарок</a>\n\n'
@@ -358,11 +380,11 @@ def lot(db, u, item, source="group", *, owner=None):
             ]
         )
         return (
-            f"<b>{title(slug)}</b> · баланс {points(balance(db, u))} S\n\n" + details,
+            f"<b>{title(slug)}</b>\nТвой баланс: {points(balance(db, u))} S\nЦена: {points(rate)} S / 24 ч\n\n" + details,
             rows,
         )
     text = (
-        f"<b>{title(slug)}</b> · баланс {points(balance(db, u))} S\n\n"
+        f"<b>{title(slug)}</b>\nТвой баланс: {points(balance(db, u))} S\nЦена: {points(sale if source=='sale' else rate)} S\n\n"
         "Срок аренды начнётся после ручной выдачи. До этого S в резерве. При отказе они вернутся на баланс."
     )
     rows = [[premium_button(text="Посмотреть NFT", url="https://t.me/nft/" + slug)]]
@@ -370,8 +392,8 @@ def lot(db, u, item, source="group", *, owner=None):
         rows.append(
             [
                 key(
-                    f"Арендовать · {points(PRICE)} S / 24 ч",
-                    f"rent:{item}:{PRICE}",
+                    f"Арендовать · {points(rate)} S / 24 ч",
+                    f"rent:{item}:{rate}",
                     True,
                 )
             ]
@@ -457,6 +479,9 @@ async def commands(message, command, net, manager, username, bot):
             )
         if u != manager:
             return
+        from admin import ask,examples
+        if not args and cmd in examples and cmd!='nftopen':
+            return await ask(message,manager,db,cmd)
         if cmd in ("import", "nftsync"):
             n = await leased.sync(db)
             free = [row for row in inventory(db) if not row[3]]
@@ -570,7 +595,9 @@ async def commands(message, command, net, manager, username, bot):
             return
         await message.answer("Сохранено · /nftadmin")
     except (ValueError, OverflowError) as e:
-        await message.answer(str(e)[:160] + " · Проверь формат.")
+        import logging
+        logging.warning("NFT command failed %s",type(e).__name__)
+        await message.answer("Не удалось выполнить действие. Проверь формат, статус лота и подключение.")
 
 
 async def daily(db, u, bot, username):
@@ -613,6 +640,22 @@ PROMPTS = {
 }
 _searches = {}
 
+
+@router.message(F.chat.type=="private",Command("cancel"))
+async def cancel_search(message):
+    _searches.pop(message.from_user.id,None)
+    await message.answer("Поиск отменён.",reply_markup=with_home([]))
+
+def free_menu(mode=""):
+    if not mode:
+        return "<b>Бесплатные NFT</b>\nВыбери тип аренды на сутки.", [[key("NFT","choose:list"),key("NFT USERNAME","choose:handles")]]
+    import rent_app,mirrors
+    from aiogram.types import InlineKeyboardButton,WebAppInfo
+    rows=[]
+    if rent_app.origin().startswith("https://"):
+        rows.append([InlineKeyboardButton(text="Открыть в мини-апп",web_app=WebAppInfo(url=rent_app.origin()+"/free/?kind="+mode+"&bot="+str(mirrors.current.get() or "")))])
+    rows.extend([[key("Выбрать здесь",mode)],[key("Назад","free")]])
+    return "Юзернеймы · 24 часа" if mode=="handles" else "Подарки · 24 часа",rows
 
 def search_reply(message):
     entry = _searches.get(message.from_user.id)
@@ -659,6 +702,7 @@ async def click(call, net, bot, username, manager):
     db = net.db
     u = call.from_user.id
     register(db, u)
+    _searches.pop(u,None)
     _, a, *v = call.data.split(":")
     rows = []
     try:
@@ -671,23 +715,17 @@ async def click(call, net, bot, username, manager):
                     db.execute("DELETE FROM sol_alerts WHERE uid=?", (u,))
         if a in ("watch", "list"):
             text, rows = catalog(db, u, int(v[0]) if a == "list" and v else 0)
-            if u == manager:
-                ready,total = db.execute("""SELECT count(a.emoji),count(*) FROM sol_pool p
-                    JOIN sol_leases l ON l.item=p.id LEFT JOIN sol_art a ON a.slug=p.slug
-                    WHERE p.sale=0 AND l.available AND l.expires>unixepoch() AND p.slug NOT LIKE '@%'""").fetchone()
-                if total:
-                    text += f"\n\nЭмодзи подарков · {ready}/{total}"
-                    if ready < total:
-                        rows.append([key("Обновить иконки",f"list:{v[0] if a=='list' and v else 0}")])
-                rows.append([stock.button("Проверить мои аренды",":sync")])
+        elif a in ("free","choose"):
+            text,rows=free_menu(v[0] if a=="choose" else "")
         elif a=="offline":
             raise ValueError("Веб-каталог ещё не подключён.")
         elif a == "rental":
             text, rows = rental()
         elif a == "find":
             await call.answer()
+            await call.message.edit_reply_markup(reply_markup=with_home([[key("Отмена","free")]]))
             prompt = await call.message.answer(
-                PROMPTS[v[0]],
+                PROMPTS[v[0]]+" Для отмены нажми /cancel.",
                 reply_markup=ForceReply(
                     input_field_placeholder="@username"
                     if v[0] == "names"
@@ -703,15 +741,12 @@ async def click(call, net, bot, username, manager):
             if kind not in CATEGORIES:
                 raise ValueError("Открой меню аренды заново.")
             text, rows = await market(kind, v, a == "flt", db=db)
-        elif a in ("group", "sale", "results", "handles"):
+        elif a=="models":
+            text,rows=models(db,u,int(v[0]),int(v[1]) if len(v)>1 else 0)
+        elif a in ("group", "sale", "results", "handles","model"):
             text, rows = gifts(
                 db, u, a, v[0] if v else "", int(v[1]) if len(v) > 1 else 0
             )
-            if a == "handles" and u == manager:
-                status = leased.report(db, handles_only=True)
-                if status:
-                    text += "\n\n<b>Владельцу · статусы Marketapp</b>\n" + "\n".join(status.splitlines()[:5])
-                rows.append([stock.button("Проверить мои аренды",":sync")])
         elif a == "fragment":
             await fragment_link.prompt(db,call.message,u,int(v[0]))
             return await call.answer()
@@ -757,10 +792,10 @@ async def click(call, net, bot, username, manager):
             if item:
                 if (
                     not leased.eligible(leased.lease(db, item))
-                    or balance(db, u) < PRICE
+                    or balance(db,u)<pricing.rate(db,item)
                 ):
                     raise ValueError(
-                        "Для подключения нужен доступный подарок и 2 000 S."
+                        "Для подключения нужен доступный подарок и достаточно S на балансе."
                     )
                 lot(db, u, item)
             text, rows = await leased.connect(db, u, item, a == "linked")
@@ -1013,7 +1048,7 @@ async def worker(bot, db, owner=None):
                 with db:
                     db.execute("DELETE FROM sol_alerts WHERE job=?", (row[0],))
                 continue
-            rate = leased.NAME_PRICE if slug.startswith("@") else PRICE
+            rate = pricing.rate(db,i)
             try:
                 await bot.send_message(
                     uid,

@@ -74,27 +74,25 @@ def menu(page, net, uid, username, owner=0, name="друг"):
             greeting += "!"
         text = (
             f"{rich('star', '⭐')} <b>Привет, {greeting}</b>\n\n"
-            f"Твой баланс · <b>{club.points(club.balance(db, uid))} {coin()}</b>\n"
+            f"Твой баланс: <b>{club.points(club.balance(db, uid))} {coin()}</b>\n"
             "Бесплатная аренда на 24 часа за S"
         )
         rows = [
-            [club.key("Купить NFT", "sale"), club.key("Аренда NFT", "rental")],
-            [club.key("Бесплатные NFT", "list")],
-            [club.key("Premium", "premium"), key("Купить звёзды", "stars")],
-            [club.key("Заработать S", "earn"), club.key("Мои NFT", "mine")],
-            [key("Раздачи", "events"), key("Мои призы", "prizes")],
-            [key("Поддержка", "helpdesk"), key("Инфо", "terms"), key("Профиль", "profile")],
+            [club.key("БЕСПЛАТНО НФТ","free").model_copy(update={"style":"success"})],
+            [club.key("Аренда NFT","rental"),club.key("Купить NFT","sale")],
+            [key("Купить звёзды","stars"),club.key("Premium","premium")],
+            [club.key("Мои NFT","mine"),club.key("Заработать S","earn")],
+            [key("Раздачи","events"),key("Профиль","profile")],
+            [key("Помощь","helpdesk")],
         ]
-        rows = [[b.model_copy(update={"style":"success"}) for b in row] for row in rows]
-        rows[-1][0] = rows[-1][0].model_copy(update={"style":"primary"})
         if staff(db, uid, owner):
             rows.append(
-                [key("Панель владельца" if uid == owner else "Команда", "panel")]
+                [premium_button(text="Панель владельца",callback_data="adm:home") if uid==owner else key("Команда","panel")]
             )
     elif page == "profile":
         text = f"Профиль · {name}\nБаланс · {club.points(club.balance(db, uid))} S"
         rows = [
-            [club.key("Мои NFT","mine"), key("Мои заявки","orders")],
+            [key("Мои призы","prizes"), key("Мои заявки","orders")],
             [key("Отключить напоминания" if enabled else "Напоминать о раздачах","off" if enabled else "on")],
             [key("Услуги","services"), key("Правила и возвраты","terms")],
         ]
@@ -160,7 +158,7 @@ def menu(page, net, uid, username, owner=0, name="друг"):
         rows.append([key("Мои заявки", "orders")])
     elif page == "helpdesk":
         text = "Поддержка Солика\n\nПришли /help и вопрос одним сообщением. Если вопрос по заказу, укажи его номер. Не присылай пароли и коды. Владелец увидит твой ID и ответит здесь."
-        rows = [[key("Мои заявки", "orders")]]
+        rows = [[key("Инфо","terms"),key("Мои заявки", "orders")]]
     elif page == "orders":
         text = "Последние заявки\n" + "\n".join(
             f"№{i} · {item} → {dest} · {state}"
@@ -179,7 +177,7 @@ def menu(page, net, uid, username, owner=0, name="друг"):
         )
         rows = [[key("К раздачам", "events"), key("Мои призы", "prizes")]]
     elif page == "events":
-        text = "Конкурсы Солика\n\nУгадай слово, Кубики, Реакция, Ребус, Угадай число, Поймай Солика и Топ активности.\n\nПобедитель получает S на баланс автоматически. Подарок на сутки стоит 2 000 S, юзернейм — 3 000 S."
+        text = "Конкурсы Солика\n\nУгадай слово, Кубики, Реакция, Ребус, Угадай число, Поймай Солика и Топ активности.\n\nПобедитель получает S на баланс автоматически. Цены за сутки смотри в каталоге NFT."
         rows = []
         for gid, name, prompt, price, kind, amount in db.execute(
             """
@@ -239,7 +237,7 @@ def menu(page, net, uid, username, owner=0, name="друг"):
             )
         else:
             text += "\n\nВыигрывай в играх и копи S на аренду NFT."
-        text += "\n\nНа 24 часа · подарок за 2 000 S или юзернейм за 3 000 S."
+        text += "\n\nАренда за S действует 24 часа."
         gifts = [
             f"№{gid} · {price} ⭐ · {rewards.labels[state]}"
             for gid, price, state in db.execute(
@@ -269,6 +267,9 @@ def menu(page, net, uid, username, owner=0, name="друг"):
         name = os.getenv("TRAFFIC_EMOJI", "").lstrip("@")
         if re.fullmatch(r"[A-Za-z0-9_]{5,32}", name):
             rows.append([link("Создать эмодзи", name)])
+    if uid==owner and page=="connections":rows.append([premium_button(text="Зеркала",callback_data="child:list")])
+    if uid==owner and hq.is_panel(page):
+        rows.append([premium_button(text="Назад",callback_data="menu:panel" if page!="panel" else "adm:home"),premium_button(text="В админку",callback_data="adm:home")])
     if page != "home":
         rows.append([key("В меню", "home")])
     return text, InlineKeyboardMarkup(inline_keyboard=rows)
@@ -276,6 +277,7 @@ def menu(page, net, uid, username, owner=0, name="друг"):
 
 @router.callback_query(F.data.startswith("menu:"), F.message.chat.type == "private")
 async def navigate(call: CallbackQuery, net, username, bot, manager):
+    club._searches.pop(call.from_user.id,None)
     page = call.data[5:]
     uid = call.from_user.id
     if page == "stock" or page.startswith("stock:"):
@@ -440,6 +442,9 @@ async def navigate(call: CallbackQuery, net, username, bot, manager):
         )
     else:
         await call.answer()
+    if hq.is_panel(page) and not call.message.photo:
+        from admin import render
+        return await render(call.message,text,keyboard.inline_keyboard,None)
     try:
         return await show_card(
             call.message, banner(page), text, keyboard, mode, edit=True

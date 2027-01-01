@@ -27,6 +27,8 @@ def simple_keyboard(kb):
 
 async def show_card(message, art, text, keyboard, mode=None, *, edit=False):
     path = Path(__file__).with_name(art + ".png")
+    import mirrors
+    cache_key=(mirrors.current.get(),path)
     photo = path.is_file() and len(text.encode("utf-16-le")) <= 1900
     basic_text = re.sub(r"</?tg-emoji\b[^>]*>", "", text) if mode == "HTML" else text
     basic_kb = simple_keyboard(keyboard)
@@ -41,7 +43,7 @@ async def show_card(message, art, text, keyboard, mode=None, *, edit=False):
                 return await message.answer(
                     text, parse_mode=mode, reply_markup=keyboard
                 )
-            media = cache.get(path) or FSInputFile(path)
+            media = cache.get(cache_key) or FSInputFile(path)
             if edit and message.photo:
                 if isinstance(media, str) and message.photo[-1].file_id == media:
                     return await message.edit_caption(caption=text, parse_mode=mode, reply_markup=keyboard)
@@ -54,7 +56,7 @@ async def show_card(message, art, text, keyboard, mode=None, *, edit=False):
                     media, caption=text, parse_mode=mode, reply_markup=keyboard
                 )
             if isinstance(sent, Message) and sent.photo:
-                cache[path] = sent.photo[-1].file_id
+                cache[cache_key] = sent.photo[-1].file_id
             return sent
         except TelegramBadRequest as exc:
             if "message is not modified" in exc.message.lower():
@@ -68,7 +70,7 @@ async def show_card(message, art, text, keyboard, mode=None, *, edit=False):
                 and "emoji" not in exc.message.lower()
             ):
                 raise
-            cache.pop(path, None)
+            cache.pop(cache_key, None)
             reason = exc.message.lower()
             category = next(
                 (

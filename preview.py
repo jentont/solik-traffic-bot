@@ -34,6 +34,8 @@ def demo_club(db,reverse):
             [[k.text, k.callback_data or "club:external",reverse.get(k.icon_custom_emoji_id),k.style]
               for k in row] for row in rows
         ]]
+    add("free",club.free_menu())
+    for route in ["list","handles"]:add("choose:"+route,club.free_menu(route))
     add("rental", rentals.rental())
     add("handles",club.gifts(db,3,"handles"))
     for i in ids:
@@ -43,6 +45,7 @@ def demo_club(db,reverse):
         db.execute("UPDATE sol_people SET watch=? WHERE uid=3",(watch,))
         add(f"list{watch}",club.catalog(db,3))
     for i,(_,price) in enumerate(samples,1):
+        add(f"models:{i}",club.models(db,3,i))
         add(f"group:{i}",club.gifts(db,3,"group",str(i)))
         add(f"lot:{i}:group",club.lot(db,3,i))
         if price:
@@ -143,7 +146,9 @@ def build():
                 os.environ["SOLIK_DEMO"]="0" if page=="topup" else "1"
                 text, kb = menu(page, net, uid, "solik_demo", 1, "Ваня")
                 if page=="panel" and uid==1:
-                    import audience
+                    import audience,admin
+                    title,buttons=admin.home()
+                    pages[f"{uid}{enabled}adm:home"]=[title,"panel",[[[b.text,b.callback_data.removeprefix("menu:"),None,b.style] for b in row] for row in buttons]]
                     back = [[["В штаб","panel","dashboard"]]]
                     pages[f"{uid}{enabled}aud:stats"]=[audience.stats(db,uid),"panel",back]
                     pages[f"{uid}{enabled}aud:mail"]=["Рассылка · личные чаты\n\nВ Telegram ответь текстом, фото или видео и подтверди предпросмотр. Отправка в демо отключена.","panel",back]

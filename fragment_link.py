@@ -4,6 +4,7 @@ import json, re
 from urllib.parse import urlsplit, parse_qs
 from aiogram.types import InlineKeyboardButton, ForceReply
 import leased
+import pricing
 
 
 def setup(db):
@@ -45,17 +46,19 @@ async def prompt(db, message, uid, item):
     import club
 
     club.lot(db, uid, item)
-    if club.balance(db, uid) < leased.NAME_PRICE:
+    cost=pricing.rate(db,item)
+    if club.balance(db, uid) < cost:
         raise ValueError("Недостаточно S.")
     if not db.execute(
         "SELECT 1 FROM sol_pool WHERE id=? AND slug LIKE '@%'", (item,)
     ).fetchone():
         raise ValueError()
     sent = await message.answer(
-        "Открой fragment.com со своим Telegram → Connect TON → копировать ссылку. Ответь на это сообщение ссылкой TonConnect. После отправки зарезервирую 3 000 S. Пароли и коды не нужны.",
+        f"Открой fragment.com со своим Telegram → Connect TON → копировать ссылку. Ответь на это сообщение ссылкой TonConnect. После отправки зарезервирую {club.points(cost)} S. Пароли и коды не нужны.",
         reply_markup=ForceReply(),
     )
     with db:
+        db.execute("INSERT OR REPLACE INTO fragment_rates VALUES(?,?)",(uid,cost))
         db.execute(
             "INSERT OR REPLACE INTO sol_fragment VALUES(?,?,?,unixepoch()+600,NULL)",
             (uid, sent.message_id, item),
@@ -77,7 +80,9 @@ async def submit(db, message, owner):
     await leased.sync(db)
     if not leased.eligible(leased.lease(db, item)):
         raise ValueError("Имя недоступно.")
-    job = club.book(db, uid, item, "rent", leased.NAME_PRICE)
+    saved=db.execute("SELECT cost FROM fragment_rates WHERE uid=?",(uid,)).fetchone()
+    if not saved:raise ValueError("Открой карточку заново.")
+    job = club.book(db, uid, item, "rent", saved[0])
     with db:
         db.execute("UPDATE sol_fragment SET job=? WHERE uid=?", (job, uid))
     try:

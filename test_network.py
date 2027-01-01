@@ -173,7 +173,7 @@ class Pilot(unittest.TestCase):
         for uid in (1, 5):
             for page in ("home", "stars"):
                 kb = menu(page, self.n, uid, "demo", 1)[1]
-                self.assertIn("menu:terms", [b.callback_data for row in kb.inline_keyboard for b in row])
+                self.assertIn("menu:helpdesk" if page=="home" else "menu:terms", [b.callback_data for row in kb.inline_keyboard for b in row])
             text, kb = menu("terms", self.n, uid, "demo", 1)
             for part in ("Fragment", "Telegram Premium", "/paysupport", "вернётся на баланс"):
                 self.assertIn(part, text)

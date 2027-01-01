@@ -25,6 +25,10 @@ class Network:
         club.setup(self.db)
         games.setup_points(self.db)
         audience.setup(self.db)
+        import captcha
+        captcha.setup(self.db)
+        from admin.data import setup
+        setup(self.db)
         finance.setup(self.db)
         self.db.executescript("""
         CREATE TABLE IF NOT EXISTS chats(id INTEGER PRIMARY KEY, name TEXT, active INTEGER);

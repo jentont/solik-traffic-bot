@@ -21,6 +21,8 @@ class Audience(unittest.IsolatedAsyncioTestCase):
 
     def call(self, data, u=1):
         msg = NS(
+            photo=None,
+            edit_text=AsyncMock(),
             chat=NS(id=u, type="private"),
             answer=AsyncMock(return_value=NS(message_id=42)),
         )
@@ -63,6 +65,29 @@ class Audience(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             self.db.execute("SELECT state FROM broadcasts").fetchone()[0], "done"
         )
+
+    async def test_icon_rejection(self):
+        import json
+
+        await self.preview()
+        buttons = [
+            [dict(text="Go", url="https://example.org", icon_custom_emoji_id="123")]
+        ]
+        with self.db:
+            self.db.execute(
+                "UPDATE mail_snapshot SET buttons=? WHERE job=1", (json.dumps(buttons),)
+            )
+        self.assertTrue(a.confirm(self.db, 1, 1))
+        self.api.copy_message.side_effect = [
+            a.TelegramBadRequest(method=None, message="invalid custom emoji"),
+            NS(message_id=81),
+        ]
+        await a.deliver(self.api, self.db, 1)
+        self.assertEqual(self.api.copy_message.await_count, 2)
+        kb = self.api.copy_message.await_args.kwargs["reply_markup"].inline_keyboard
+        self.assertIsNone(kb[0][0].icon_custom_emoji_id)
+        self.assertEqual(kb[-1][0].callback_data, "aud:off")
+        self.api.send_message.assert_awaited_once()
 
     async def test_stop(self):
         await self.preview()

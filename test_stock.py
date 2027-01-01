@@ -9,6 +9,7 @@ class Lifecycle(unittest.IsolatedAsyncioTestCase):
         db = self.db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)
         club.setup(db)
+        db.execute("INSERT INTO quotes_s VALUES(1,\'Standard\',5000000000,unixepoch())")
         self.addr = "A" * 48
         self.slug = "SnowMittens-29746"
         self.now = int(time.time())

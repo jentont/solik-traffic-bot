@@ -48,6 +48,8 @@ class GamesS(unittest.IsolatedAsyncioTestCase):
         self.assertIn("+500 S", menu.menu("prizes", self.net, 3, "demo_bot")[0])
         with db:
             db.execute("INSERT INTO sol_pool(slug,sale) VALUES('MoodPack-42',0)")
+        db.execute("INSERT INTO quotes_s VALUES(1,\'Standard\',5000000000,unixepoch())")
+        db.commit()
         club.book(db, 3, 1, "rent", 2000)
         self.assertEqual(club.balance(db, 3), 1500)
 

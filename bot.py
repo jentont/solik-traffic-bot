@@ -8,6 +8,9 @@ import market_vault
 import connections
 import rewards
 import audience
+import admin
+import captcha
+import mirrors,mailing
 import forms
 from icons import publish
 from icons import premium_button
@@ -30,6 +33,8 @@ import club
 import contests, contest_bot
 
 dp = Dispatcher()
+dp.message.outer_middleware(captcha.guard)
+dp.callback_query.outer_middleware(captcha.guard)
 dp.message.outer_middleware(market_vault.protect_input)
 dp.message.outer_middleware(audience.observe)
 dp.callback_query.outer_middleware(audience.observe)
@@ -213,6 +218,7 @@ async def handle(
     try:
         if message.chat.type == "private":
             if cmd == "start":
+                club._searches.pop(uid,None)
                 club.register(net.db, uid)
                 if args.startswith("friend_"):
                     args = ""
@@ -464,6 +470,9 @@ async def helpdesk(
     await message.answer("Ответ отправлен.")
 
 
+dp.include_router(mirrors.router)
+dp.include_router(mailing.router)
+dp.include_router(admin.router)
 dp.include_router(audience.router)
 dp.include_router(rent_app.router)
 dp.include_router(club.router)
@@ -513,6 +522,7 @@ async def main():
         print(f"База Солика · {path}", flush=True)
         net = Network(path)
         setup_team(net.db)
+        await captcha.commands(bot,manager_id())
         if icons.enabled():
             try:
                 await asyncio.wait_for(icons.refresh(bot, profile.username), timeout=7)
@@ -520,8 +530,11 @@ async def main():
                 print("Emoji check timed out", flush=True)
             await startup_silver(bot, profile.username)
         portal=await rent_app.start(net,bot,manager_id())
+        mirror_worker=asyncio.create_task(mirrors.worker(bot,net,manager_id(),dp))
         mailing = asyncio.create_task(audience.worker(bot, net.db, manager_id()))
         import stock
+        import pricing
+        pricing_task=asyncio.create_task(pricing.worker(net.db))
         supplies = asyncio.create_task(stock.worker(bot, net.db, manager_id()))
         releases = asyncio.create_task(club.worker(bot, net.db, manager_id()))
         referee = asyncio.create_task(contest_bot.worker(bot, net.db, manager_id()))
@@ -536,10 +549,12 @@ async def main():
                 handle_as_tasks=False,
             )
         finally:
+            mirror_worker.cancel()
             mailing.cancel()
             for task in list(stock.tasks):
                 task.cancel()
             await asyncio.gather(*stock.tasks, *club._issuing.values(), return_exceptions=True)
+            pricing_task.cancel()
             supplies.cancel()
             releases.cancel()
             referee.cancel()
@@ -549,8 +564,10 @@ async def main():
                 worker,
                 payout,
                 referee,
+                pricing_task,
                 supplies,
                 releases,
+                mirror_worker,
                 mailing,
                 return_exceptions=True,
             )

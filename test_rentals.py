@@ -41,11 +41,13 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
                 for page in ("home", "services"):
                     _, markup = menu.menu(page, self.net, 23, "solik_demo", 1, "Ваня")
                     rows = markup.inline_keyboard
-                    self.assertEqual([len(r) for r in rows[:2]], [2 if page=="home" else 1, 1])
-                    self.assertEqual(rows[0][-1].style, "success" if page=="home" else "primary")
-                    self.assertEqual(rows[0][-1].callback_data, "club:rental")
-                    self.assertEqual(rows[1][0].callback_data, "club:list")
-                    self.assertEqual(bool(rows[1][0].icon_custom_emoji_id), mode == "1")
+                    if page=="home":
+                        self.assertEqual([len(r) for r in rows],[1,2,2,2,2,1])
+                        self.assertEqual(rows[0][0].callback_data,"club:free")
+                        self.assertEqual([b.style for r in rows for b in r if b.style],["success"])
+                        self.assertEqual(bool(rows[0][0].icon_custom_emoji_id),mode=="1")
+                    else:
+                        self.assertEqual(rows[1][0].callback_data,"club:list")
         _, rows = rentals.rental()
         self.assertEqual(
             [b.callback_data for b in rows[0]], ["club:market", "club:names"]
@@ -54,13 +56,13 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
     def test_catalog(self):
         text, rows = club.catalog(self.db, 23)
         labels = [b.text for b in flat(rows)]
-        self.assertIn("2 000 S", text)
+        self.assertIn("Цена за сутки", text)
         self.assertEqual(labels.count("Ice Cream · 2/2"), 1)
         self.assertNotIn("Hidden", labels)
         self.assertNotIn("Sold", labels)
         _, rows = club.gifts(self.db, 23, "group", "1")
         self.assertCountEqual(
-            [row[0].text for row in rows[:-2]], ["Ice Cream #123", "Ice Cream #9"]
+            [row[0].text for row in rows[:-2]], ["Ice Cream #123 · 3 000 S", "Ice Cream #9 · 3 000 S"]
         )
         _, rows = club.gifts(self.db, 23, "sale")
         self.assertEqual(
@@ -75,7 +77,7 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_reply_only_to_matching_search(self):
         user = NS(id=23)
-        source = NS(answer=AsyncMock(return_value=NS(message_id=7)))
+        source = NS(edit_reply_markup=AsyncMock(), answer=AsyncMock(return_value=NS(message_id=7)))
         call = NS(
             data="club:find:list", from_user=user, answer=AsyncMock(), message=source
         )
@@ -89,7 +91,7 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(club, "show_card", new_callable=AsyncMock) as show:
             await club.search(msg, self.net)
             self.assertEqual(
-                show.await_args.args[3].inline_keyboard[0][0].text, "Ice Cream #123"
+                show.await_args.args[3].inline_keyboard[0][0].text, "Ice Cream #123 · 3 000 S"
             )
         self.assertFalse(club.search_reply(msg))
 

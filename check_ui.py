@@ -7,6 +7,7 @@ with sync_playwright() as p:
         t = b.new_page(viewport={"width": width, "height": 830}, color_scheme=theme)
         t.goto(Path("preview.html").resolve().as_uri())
         for name in [
+            "Помощь",
             "Инфо",
             "В меню",
             "Профиль",
@@ -32,6 +33,7 @@ with sync_playwright() as p:
             "Тестовый баланс",
             "Владелец",
             "Панель владельца",
+            "Игры и чаты",
             "Заявки",
         ]:
             t.wait_for_function(

@@ -7,7 +7,7 @@ let group=0,tab=0,collection='',lots=[],selected,price=null,sort=0,gen=0,shown=2
 const fav=new Set(JSON.parse(localStorage.getItem('favorites')||'[]'))
 if(!site&&tg?.initData){tg?.ready();tg?.expand();tg?.setHeaderColor?.('#0c0d11')}
 async function api(action,body={}){
- const r=await fetch('api/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,auth:site?'':tg?.initData||''})})
+ const r=await fetch('api/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,bot:new URLSearchParams(location.search).get('bot'),auth:site?'':tg?.initData||''})})
  if(!r.ok)throw Error('Сервис недоступен. Попробуй позже.')
  const a=await r.json();if(a.error)throw Error(a.error);return a
 }

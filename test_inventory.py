@@ -22,6 +22,7 @@ class SolikTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(env.stop)
         self.db = Network(":memory:").db
         self.addCleanup(self.db.close)
+        self.db.execute("INSERT INTO quotes_s VALUES(1,\'Standard\',5000000000,unixepoch())")
         club.register(self.db, 23)
         with self.db:
             self.db.execute(

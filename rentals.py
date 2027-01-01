@@ -166,7 +166,8 @@ def listing(kind, batch, days=0, page=0, batch_id="", query=""):
         text += "\nСтавки площадки без комиссий. Итог и оплата — в веб-каталоге от 5 дней."
     rows = []
     for o in selected[page * SIZE : (page + 1) * SIZE]:
-        url = rent_app.origin()+"/rent/?lot="+o.address
+        import mirrors
+        url = rent_app.origin()+"/rent/?lot="+o.address+("&bot="+str(mirrors.current.get()) if mirrors.current.get() else "")
         labels = [o.name, o.terms] if len(o.name) <= 14 else [o.name + " · " + o.terms]
         if rent_app.origin():
             from aiogram.types import WebAppInfo

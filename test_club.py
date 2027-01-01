@@ -12,6 +12,7 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         self.n = Network(":memory:")
         self.d = self.n.db
         self.addCleanup(self.d.close)
+        self.d.execute("INSERT INTO quotes_s VALUES(1,\'Standard\',5000000000,unixepoch())")
         for i in [1,2,3]:
             club.register(self.d, i)
         self.d.execute("INSERT INTO sol_points(ref,uid,delta) VALUES('game:test',1,2000)")

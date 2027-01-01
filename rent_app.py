@@ -37,9 +37,10 @@ def origin():
 
 
 def button():
+    import mirrors
     return InlineKeyboardButton(
         text="Веб-каталог NFT",
-        web_app=WebAppInfo(url=origin() + "/rent/"),
+        web_app=WebAppInfo(url=origin() + "/rent/"+("?bot="+str(mirrors.current.get()) if mirrors.current.get() else "")),
         style="primary",
     )
 
@@ -276,6 +277,13 @@ def create(net, bot, owner, demo=False):
         action = req.match_info["action"]
         try:
             body = await req.json()
+            if not demo and not site:
+                import captcha
+                import mirrors
+                auth_bot=mirrors.client(bot,int(body.get("bot") or bot.id))
+                visitor,_=identity(req,body,False,db,auth_bot)
+                if not captcha.allowed(net.db,visitor,owner):
+                    raise web.HTTPForbidden()
             if action == "catalog":
                 await load(body.get("lot"))
                 try:
@@ -325,7 +333,8 @@ def create(net, bot, owner, demo=False):
                         )
                     )
                 )
-            uid, buyer = identity(req, body, site, db, bot)
+            uid, buyer = identity(req, body, site, db, bot if site else auth_bot)
+            if not site and auth_bot is not bot and action!="orders":raise ValueError("Открой оплату в основном боте.")
             if action == "stock":
                 import stock
                 if site or uid != owner:
@@ -457,6 +466,13 @@ def create(net, bot, owner, demo=False):
             headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
         )
 
+    async def free_page(req):
+        return web.FileResponse(ROOT/"miniapp"/"free.html",headers={"Cache-Control":"no-store","Referrer-Policy":"no-referrer"})
+    async def free_api(req):
+        import free_app
+        return await free_app.handle(req,net,bot,owner)
+    app.router.add_get("/free/",free_page)
+    if not demo:app.router.add_post("/free/api/{action}",free_api)
     for root in ("/rent/", "/web-rent/"):
         app.router.add_post(root + "api/{action}", api)
         app.router.add_get(root, static)

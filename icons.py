@@ -91,6 +91,7 @@ def premium_button(*, text, callback_data=None, url=None):
         action = tab.split(":")[1]
         icon = {
             "rental": "grid",
+            "free": "gift",
             "list": "gift",
             "market": "gift",
             "names": "users",
@@ -111,6 +112,7 @@ def premium_button(*, text, callback_data=None, url=None):
         }.get(action, icon)
     symbol = {
         "rental": "nft",
+        "free": "gift",
         "list": "gift",
         "sale": "wallet",
         "group": "gift",
