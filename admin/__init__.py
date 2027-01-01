@@ -30,7 +30,8 @@ def home():
     return "<b>Солик · Панель владельца</b>", [
         [key("Статистика", "adm:stats"), key("Маржа", "adm:margin")],
         [key("Аренда", "adm:rent"), key("Подключения", "menu:connections")],
-        [key("Рассылка", "aud:mail")],
+        [key("Рассылка", "aud:mail"),key("Спонсоры","sp:admin")],
+        [key("Тикеты","tk:admin")],
         [key("Цены", "adm:prices"), key("Капча", "adm:captcha")],
         [key("Игры и чаты", "menu:panel")],
         [key("В меню", "menu:home")],
@@ -38,10 +39,11 @@ def home():
 
 
 async def render(msg: Message, text: str, rows, back="adm:home", edit=True):
+    from icons import limit_buttons
     if back:
         rows = rows + [[key("Назад", back), key("В админку", "adm:home")]]
     kw = dict(
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows), parse_mode="HTML"
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=limit_buttons(rows,text)), parse_mode="HTML"
     )
     if edit:
         try:

@@ -116,7 +116,9 @@ document.querySelector('article>img').src=art+'.png';
 if(id.startsWith('club:')||id==='home'||art==='panel'){
  copy.innerHTML=text;
  for(const tag of copy.querySelectorAll('tg-emoji')){
- let image=new Image();image.src='icons/'+({1:'star',3:'calendar',9:'dashboard',5:'bell',6:'bell_off'}[tag.getAttribute('emoji-id')])+'.png';image.alt=tag.textContent;tag.replaceWith(image)
+ const key=({1:'star',3:'calendar',9:'dashboard',5:'bell',6:'bell_off'})[tag.getAttribute('emoji-id')]
+ if(!key){tag.replaceWith(tag.textContent);continue}
+ const image=new Image();image.src='icons/'+key+'.png';image.alt=tag.textContent;tag.replaceWith(image)
  }
 }else copy.textContent=text;let box=document.getElementById('buttons');box.replaceChildren();
 for(const row of rows){

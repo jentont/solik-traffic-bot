@@ -13,7 +13,7 @@ let mode=qs.get('kind')==='handles'?1:0, data, selected
 tg?.ready();tg?.expand()
 async function api(action,params={}){
  const r=await fetch('api/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...params,auth:tg?.initData,bot:qs.get('bot')})})
- if(!r.ok)throw Error();return r.json()
+ if(r.status===403){const problem=await r.json().catch(()=>({}));if(problem.error)throw Error(problem.error)}if(!r.ok)throw Error();return r.json()
 }
 function draw(){
  if(!data)return
@@ -35,10 +35,10 @@ function draw(){
  }
  if(!root.childElementCount)root.textContent='Здесь пока пусто'
 }
-async function load(){try{data=await api('catalog');$('#balance').textContent='Твой баланс: '+data.balance+' S';draw()}catch{$('#note').textContent='Открой каталог заново через бота после /start.'}}
+async function load(){try{data=await api('catalog');$('#balance').textContent='Твой баланс: '+data.balance+' S';draw()}catch(e){$('#note').textContent=e.message||'Открой каталог заново через бота после /start.'}}
 tabs.forEach((b,i)=>b.onclick=()=>{mode=i;$('#search').value='';draw()})
 $('#search').oninput=draw;$('#cancel').onclick=()=>dlg.close()
 $('#accept').onclick=async()=>{dlg.close();$('main').inert=true;$('#note').textContent='Проверяю…'
-try{const r=await api('book',{id:selected.id,expected:selected.cost});$('#note').textContent=r.result||r.error;if(r.chat)tg?.close();await load()}catch{$('#note').textContent='Проверь «Мои NFT» перед повтором.'}finally{$('main').inert=false}}
+try{const r=await api('book',{id:selected.id,expected:selected.cost});$('#note').textContent=r.result||r.error;if(r.chat)tg?.close();await load()}catch(e){$('#note').textContent=e.message||'Проверь «Мои NFT» перед повтором.'}finally{$('main').inert=false}}
 $('#note').textContent='';load()
 </script></html>

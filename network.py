@@ -27,6 +27,9 @@ class Network:
         audience.setup(self.db)
         import captcha
         captcha.setup(self.db)
+        import sponsors, support
+        sponsors.setup(self.db)
+        support.setup(self.db)
         from admin.data import setup
         setup(self.db)
         finance.setup(self.db)

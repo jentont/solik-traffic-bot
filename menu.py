@@ -76,12 +76,12 @@ def menu(page, net, uid, username, owner=0, name="друг"):
         text = (
             f"{rich('star', '⭐')} <b>Привет, {greeting}</b>\n\n"
             f"Твой баланс: <b>{club.points(club.balance(db, uid))} {coin()}</b>\n"
-            "Бесплатная аренда на 24 часа за S"
+            "<blockquote>Выбери подарок или @имя на 24 часа.\nПодписка на канал спонсора · +500 S</blockquote>"
         )
         rows = [
             [club.key("БЕСПЛАТНО НФТ","free").model_copy(update={"style":"success"})],
             [club.key("Мои NFT","mine"),club.key("Заработать S","earn")],
-            [key("Раздачи","events"),key("Профиль","profile")],
+            [premium_button(text="Спонсоры",callback_data="sp:list"),key("Профиль","profile")],
             [key("Помощь","helpdesk")],
         ]
         if staff(db, uid, owner):
@@ -89,10 +89,10 @@ def menu(page, net, uid, username, owner=0, name="друг"):
                 [premium_button(text="Панель владельца",callback_data="adm:home") if uid==owner else key("Команда","panel")]
             )
     elif page == "profile":
-        text = f"Профиль · {name}\nБаланс · {club.points(club.balance(db, uid))} S"
+        text = f"{rich('person','👤')} <b>{escape(name)}</b>\n<blockquote>Баланс · {club.points(club.balance(db, uid))} S</blockquote>"
         rows = [
             [key("Мои призы","prizes"), key("Мои заявки","orders")],
-            [key("Отключить напоминания" if enabled else "Напоминать о раздачах","off" if enabled else "on")],
+            [premium_button(text="Мои обращения",callback_data="tk:mine")],
             [key("Правила и возвраты","terms")],
         ]
     elif hq.is_panel(page):
@@ -148,8 +148,8 @@ def menu(page, net, uid, username, owner=0, name="друг"):
         rows = [[key(ITEMS[sku], "pick_" + sku)] for sku in ("bear", "heart")]
         rows.append([key("Мои заявки", "orders")])
     elif page == "helpdesk":
-        text = "Поддержка Солика\n\nПришли /help и вопрос одним сообщением. Если вопрос по заказу, укажи его номер. Не присылай пароли и коды. Владелец увидит твой ID и ответит здесь."
-        rows = [[key("Инфо","terms"),key("Мои заявки", "orders")]]
+        text = rich("support","🎧")+" <b>Поддержка Солика</b>\n<blockquote>Создай тикет. Ответ придёт сюда. Не отправляй пароли и коды.</blockquote>"
+        rows = [[premium_button(text="Создать тикет",callback_data="tk:new"),premium_button(text="Мои обращения",callback_data="tk:mine")],[key("Инфо","terms"),key("Мои заявки","orders")]]
     elif page == "orders":
         text = "Последние заявки\n" + "\n".join(
             f"№{i} · {item} → {dest} · {state}"
@@ -243,7 +243,7 @@ def menu(page, net, uid, username, owner=0, name="друг"):
             text += "\n\nПромокоды на эмодзи\n" + "\n".join(codes)
         rows = [
             [club.key("Арендовать за S", "list", primary=True)],
-            [key("Раздачи", "events"), key("Услуги", "services")],
+            [key("Профиль","profile")],
         ]
     else:
         text = "Бесплатная аренда · 24 часа за S"
@@ -264,6 +264,7 @@ def menu(page, net, uid, username, owner=0, name="друг"):
 async def navigate(call: CallbackQuery, net, username, bot, manager):
     club._searches.pop(call.from_user.id,None)
     page = call.data[5:]
+    if page in ("rules","events","on"):page="home"
     if availability.FREE_ONLY and (page.startswith(("st:", "pick_", "buy_")) or page in {"stars","balance","topup","topup_help","gifts"}):
         return await call.answer(availability.NOTICE, show_alert=True)
     uid = call.from_user.id
@@ -419,7 +420,7 @@ async def navigate(call: CallbackQuery, net, username, bot, manager):
         )
     mode = (
         "HTML"
-        if page == "home"
+        if page in ("home","profile","helpdesk")
         or hq.is_panel(page)
         else None
     )

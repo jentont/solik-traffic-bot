@@ -47,6 +47,9 @@ async def handle(req, net, bot, owner):
             raise ValueError()
     except Exception:
         raise web.HTTPForbidden() from None
+    import sponsors
+    if uid!=owner and (await sponsors.check(db,bot,uid))[0]:
+        return web.json_response({"error":"Подпишись на спонсоров и нажми «Проверить» в чате бота."},status=403)
     if req.match_info["action"] == "catalog":
         return web.json_response(catalog(db, uid))
     if req.match_info["action"] != "book":

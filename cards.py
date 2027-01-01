@@ -31,6 +31,9 @@ async def show_card(message, art, text, keyboard, mode=None, *, edit=False):
     cache_key=(mirrors.current.get(),path)
     photo = path.is_file() and len(text.encode("utf-16-le")) <= 1900
     basic_text = re.sub(r"</?tg-emoji\b[^>]*>", "", text) if mode == "HTML" else text
+    if keyboard:
+        from icons import limit_buttons
+        keyboard = keyboard.model_copy(update={"inline_keyboard": limit_buttons(keyboard.inline_keyboard, text)})
     basic_kb = simple_keyboard(keyboard)
     variants = [(text, keyboard)]
     if text != basic_text and basic_kb != keyboard:

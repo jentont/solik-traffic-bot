@@ -27,7 +27,7 @@ with sync_playwright() as p:
         check_width()
         click("В меню")
         assert not t.get_by_text("Создать своего бота", exact=True).count()
-        for label in ("Аренда NFT","Купить звёзды","Premium"):
+        for label in ("Аренда NFT","Купить звёзды","Premium","Раздачи"):
             assert not t.get_by_text(label,exact=True).count()
         click("БЕСПЛАТНО НФТ")
         click("NFT")

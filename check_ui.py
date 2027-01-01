@@ -11,8 +11,6 @@ with sync_playwright() as p:
             "Инфо",
             "В меню",
             "Профиль",
-            "Напоминать о раздачах",
-            "Отключить напоминания",
             "В меню",
             "БЕСПЛАТНО НФТ",
             "NFT",
@@ -27,8 +25,6 @@ with sync_playwright() as p:
                 "Array.from(document.images).every(i=>i.naturalWidth>0)", timeout=2000
             )
             assert t.evaluate("document.body.scrollWidth") == width
-            if name == "Напоминать о раздачах":
-                t.screenshot(path="buttons.png" if theme == "dark" else "light.png")
             if name == "В меню" and "Правила" in t.locator("#copy").inner_text():
                 assert "/paysupport" in t.locator("#copy").inner_text()
             t.get_by_text(name, exact=True).first.click(timeout=1800)

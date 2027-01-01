@@ -31,7 +31,7 @@ class SilverTests(unittest.IsolatedAsyncioTestCase):
     async def test_publish_then_load_menu(self):
         self.api.get_sticker_set.side_effect = [self.missing, self.pack, self.pack]
         self.api.upload_sticker_file.side_effect = [
-            NS(file_id=f"file-{i}") for i in range(10)
+            NS(file_id=f"file-{i}") for i in range(len(icons.SYMBOLS))
         ]
         with patch.object(bot, "manager_id", return_value=9):
             await bot.startup_silver(self.api, "SolikStarsBot")
@@ -39,10 +39,10 @@ class SilverTests(unittest.IsolatedAsyncioTestCase):
         self.api.create_new_sticker_set.assert_awaited_once()
         call = self.api.create_new_sticker_set.await_args.kwargs
         self.assertEqual(call["user_id"], 9)
-        self.assertEqual(call["name"], "SolikSilver_by_SolikStarsBot")
+        self.assertEqual(call["name"], "SolikOrbit_by_SolikStarsBot")
         self.assertEqual(call["sticker_type"], "custom_emoji")
-        self.assertEqual(len(call["stickers"]), 10)
-        self.assertEqual(self.api.upload_sticker_file.await_count, 10)
+        self.assertEqual(len(call["stickers"]), len(icons.SYMBOLS))
+        self.assertEqual(self.api.upload_sticker_file.await_count, len(icons.SYMBOLS))
         for i, upload in enumerate(self.api.upload_sticker_file.await_args_list):
             self.assertEqual(upload.kwargs["sticker_format"], "video")
             path = upload.kwargs["sticker"].path

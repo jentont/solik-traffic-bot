@@ -135,6 +135,18 @@ def premium_button(*, text, callback_data=None, url=None):
         "on": "bell",
         "prizes": "check",
     }.get(tab.removeprefix("club:").split(":")[0])
+    symbol = {
+        "club:choose:list":"nft","club:choose:handles":"handle",
+        "menu:helpdesk":"support","menu:home":"home","menu:profile":"person",
+        "adm:home":"settings","adm:captcha":"shield","adm:rent":"nft",
+        "adm:prices":"wallet","adm:stats":"friends","adm:margin":"coin",
+        "aud:mail":"bell","sp:admin":"sponsor","sp:list":"sponsor",
+        "sp:check":"check","tk:admin":"ticket","tk:new":"ticket","tk:mine":"clock",
+        "club:find:list":"search","club:daily":"check","club:free":"gift",
+    }.get(callback_data,symbol)
+    if tab=="club:choose:list":icon="gift"
+    if tab=="club:choose:handles":icon="users"
+    if text in ("Назад","В админку"):symbol="reply" if text=="Назад" else "settings"
     if enabled() and symbol in SILVER:
         return InlineKeyboardButton(
             text=text,
@@ -165,7 +177,7 @@ def enabled():
 def rich(name, fallback):
     if enabled() and name in SILVER:
         return f'<tg-emoji emoji-id="{SILVER[name]}">{fallback}</tg-emoji>'
-    if not enabled() or IDS[name] in unavailable:
+    if not enabled() or name not in IDS or IDS[name] in unavailable:
         return fallback
     return f'<tg-emoji emoji-id="{IDS[name]}">{fallback}</tg-emoji>'
 
@@ -253,6 +265,8 @@ SYMBOLS = dict(
     friends="👥",
     star="⭐",
     check="✅",
+    handle="📧", support="🎧", sponsor="📣",ticket="🎫",search="🔎",
+    person="👤",home="🏠",reply="↩",shield="🛡",settings="⚙",
 )
 
 
@@ -276,7 +290,7 @@ async def _load_silver(bot, username, owner):
     from aiogram.types import InputSticker, FSInputFile
     from aiogram.exceptions import TelegramBadRequest
 
-    name = "SolikSilver_by_" + username
+    name = "SolikOrbit_by_" + username
     try:
         pack = await bot.get_sticker_set(name)
     except TelegramBadRequest as exc:
@@ -324,3 +338,19 @@ async def _load_silver(bot, username, owner):
     else:
         raise ValueError("Эмодзи набора Silver не совпадают с меню.")
     return "https://t.me/addemoji/" + name
+
+
+def limit_buttons(rows, text=""):
+    from collections import Counter
+    import re
+    counts = Counter(re.findall(r'emoji-id="(\d+)"', text))
+
+    def limited(button):
+        icon = button.icon_custom_emoji_id
+        if icon:
+            counts[icon] += 1
+            if counts[icon] > 2:
+                return button.model_copy(update={"icon_custom_emoji_id": None})
+        return button
+
+    return [[limited(button) for button in row] for row in rows]

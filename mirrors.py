@@ -135,7 +135,7 @@ async def listen(main, net, bid, manager, dp):
                                 )
                         else:
                             await dp.feed_update(
-                                child, update, net=net, manager=manager, username=name
+                                child, update, net=net, manager=manager, username=name,sponsor_bot=main
                             )
                     except Exception as e:
                         logging.warning(

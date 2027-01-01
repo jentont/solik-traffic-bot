@@ -8,6 +8,16 @@ ROOT = Path(__file__).parent / "silver"
 ROOT.mkdir(exist_ok=True)
 logo = '<path fill="#142b57" d="M3 33.3L30.57 59.33H40.98L51.25 40.67H37.99L30.19 33.3L37.99 25.93H81.44V7.26H30.57Z"/><path fill="#375d97" d="M62.01 59.33L69.81 66.7L62.01 74.07H18.56V92.74H69.43L97 66.7L69.43 40.67H56.86L46.59 59.33Z"/>'
 paths = {
+    "handle":"M68 49A18 18 0 1 1 32 49A18 18 0 1 1 68 49 M68 32V59C68 78 90 67 90 48A40 40 0 1 0 69 84",
+    "support":"M12 55V48A38 38 0 0 1 88 48V66Q88 88 55 88H47 M12 50H28V72H16Q12 72 12 67Z M88 50H72V72H84Q88 72 88 67Z",
+    "sponsor":"M12 38H32L80 15V79L32 57H12Z M32 38V57L40 85H26L19 58 M90 39V54",
+    "ticket":"M12 25H88V40Q70 50 88 60V75H12V60Q30 50 12 40Z M57 28V34 M57 47V53 M57 66V72",
+    "search":"M72 42A30 30 0 1 1 12 42A30 30 0 1 1 72 42 M64 64L89 89",
+    "person":"M68 29A18 18 0 1 1 32 29A18 18 0 1 1 68 29 M16 86Q17 58 50 58Q83 58 84 86Z",
+    "home":"M10 45L50 12 90 45 M20 38V85H40V61H60V85H80V38",
+    "reply":"M39 21L11 48 39 74V57Q73 55 89 82Q88 35 39 36Z",
+    "shield":"M50 10L84 23V45Q84 73 50 90Q16 73 16 45V23Z M34 47L46 59 67 37",
+    "settings":"M14 28H31 M51 28H86 M14 72H51 M71 72H86 M51 28A10 10 0 1 1 31 28A10 10 0 1 1 51 28 M71 72A10 10 0 1 1 51 72A10 10 0 1 1 71 72",
     "coin": "",
     "nft": "M50 8 87 29V71L50 92 13 71V29Z M13 29 50 51 87 29 M50 51V92 M31 19 68 40",
     "gift": "M12 38H88V53H12Z M20 53V86H80V53 M50 38V86 M50 36C7 37 22 -11 50 36C78 -11 93 37 50 36",
@@ -63,7 +73,7 @@ with sync_playwright() as pw:
                 "-auto-alt-ref",
                 "0",
                 "-crf",
-                "38",
+                "48" if list(paths).index(k)<10 else "38",
                 "-b:v",
                 "0",
                 "-an",
@@ -76,10 +86,10 @@ with sync_playwright() as pw:
         if size > 30_000:
             raise ValueError(f"{k}.webm exceeds the Solik upload budget ({size} bytes)")
         (ROOT / (k + ".png")).write_bytes(base64.b64decode(frames[0]))
-    p.set_viewport_size({"width": 670, "height": 330})
+    p.set_viewport_size({"width": 670, "height": 540})
     p.set_content(
         '<body style="background:#12223c;padding:22px;display:grid;grid-template-columns:repeat(5,1fr);align-items:center">'
         + "".join(frame(k, 0) for k in paths)
     )
-    p.screenshot(path="../Solik-silver.png")
+    p.screenshot(path="orbit-sheet.png")
     b.close()

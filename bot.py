@@ -4,6 +4,8 @@ from pathlib import Path
 load_dotenv(Path(__file__).with_name(".env"), encoding="utf-8-sig")
 import checkout
 import availability
+import sponsors, support
+from admin import sponsors as sponsor_admin
 import icons
 import market_vault
 import connections
@@ -39,7 +41,20 @@ dp.callback_query.outer_middleware(captcha.guard)
 dp.message.outer_middleware(market_vault.protect_input)
 dp.message.outer_middleware(audience.observe)
 dp.callback_query.outer_middleware(audience.observe)
+async def sponsor_gate(handler,event,data):
+    if event.from_user and event.from_user.id==data["manager"] and (getattr(event,"data","") or "").startswith(("adm:","menu:home")):
+        with data["net"].db as db:db.execute("DELETE FROM sponsor_draft WHERE owner=? AND step!='saving'",(data["manager"],))
+    data["resume_start"]=handle
+    return await sponsors.guard(handler,event,data)
+
+dp.message.outer_middleware(sponsor_gate)
+dp.callback_query.outer_middleware(sponsor_gate)
 dp.message.outer_middleware(contest_bot.observe)
+
+@dp.chat_join_request()
+async def sponsor_request(event,net):
+    sponsors.record_request(net.db,event)
+
 
 
 def button(label, url):
@@ -90,7 +105,7 @@ async def emoji_check(message: Message, bot: Bot, manager: int, username: str):
     if icons.SILVER:
         lines += [
             f"Silver · {len(icons.SILVER)} из {len(icons.SYMBOLS)}",
-            f"https://t.me/addemoji/SolikSilver_by_{username}",
+            f"https://t.me/addemoji/SolikOrbit_by_{username}",
         ]
     else:
         lines.append("Silver не загружен. Повторить подключение — /silverpack.")
@@ -171,6 +186,7 @@ async def track(event, net: Network):
 
     old, new = event.old_chat_member, event.new_chat_member
     if not new.user.is_bot and present(old) != present(new):
+        sponsors.membership(net.db,event.chat.id,new.user.id,present(new))
         net.member(
             event.chat.id, new.user.id, present(new), int(event.date.timestamp())
         )
@@ -178,6 +194,16 @@ async def track(event, net: Network):
 
 @dp.my_chat_member()
 async def membership(event, net: Network):
+    if event.chat.type=="channel":
+        with net.db:
+            if event.new_chat_member.status=="administrator":
+                net.db.execute("INSERT OR REPLACE INTO sponsor_channels VALUES(?,?)",(event.chat.id,event.chat.title))
+                if not getattr(event.new_chat_member, "can_invite_users", False):
+                    net.db.execute("UPDATE campaigns SET active=0 WHERE channel=? AND requests=1", (event.chat.id,))
+            else:
+                net.db.execute("DELETE FROM sponsor_channels WHERE channel=?",(event.chat.id,))
+                net.db.execute("UPDATE campaigns SET active=0 WHERE channel=?",(event.chat.id,))
+        return
     if event.chat.type == "private":
         with net.db:
             net.db.execute("UPDATE audience SET blocked=? WHERE uid=?", (event.new_chat_member.status == "kicked", event.chat.id))
@@ -411,69 +437,23 @@ async def handle(
 
 @dp.message(Command("help", "paysupport", "answer", "tickets"))
 async def helpdesk(
-    message: Message, command: CommandObject, net: Network, manager: int, bot: Bot
+    message: Message, command: CommandObject, net: Network, manager: int, bot: Bot, sponsor_bot=None
 ):
-    if message.chat.type != "private":
-        return
-    uid = message.from_user.id
-    args = (command.args or "").strip()
-    db = net.db
-    if command.command in ("help", "paysupport"):
-        checkout.clear(db, uid)
-        if not 1 <= len(args) <= 1500:
-            return await message.answer(
-                f"Напиши /{command.command} и вопрос в одном сообщении до 1500 знаков. Ответ придёт сюда. Не отправляй пароли и коды."
-            )
-        with db:
-            if db.execute(
-                "SELECT 1 FROM tickets WHERE uid=? AND created>unixepoch()-60", (uid,)
-            ).fetchone():
-                return await message.answer(
-                    "Следующий вопрос можно отправить через минуту."
-                )
-            ticket = db.execute(
-                "INSERT INTO tickets(uid,question) VALUES(?,?)", (uid, args)
-            ).lastrowid
-        try:
-            await bot.send_message(
-                manager,
-                f"Вопрос №{ticket} · ID {uid}\n{args}\n\n/answer {ticket} текст ответа",
-            )
-        except TelegramAPIError:
-            pass
-        return await message.answer(f"Вопрос №{ticket} сохранён. Ответ придёт сюда.")
-    if uid != manager:
-        return
-    if command.command == "tickets":
-        rows = db.execute(
-            "SELECT id,question FROM tickets WHERE reply IS NULL ORDER BY id LIMIT 10"
-        ).fetchall()
-        return await message.answer(
-            "\n\n".join(f"№{i} · {q[:240]}\n/answer {i} текст" for i, q in rows)
-            or "Новых вопросов нет."
-        )
-    ref, _, body = args.partition(" ")
-    row = db.execute(
-        "SELECT uid FROM tickets WHERE id=? AND reply IS NULL", (ref,)
-    ).fetchone()
-    if (
-        not ref.isascii()
-        or not ref.isdecimal()
-        or not row
-        or not 1 <= len(body.strip()) <= 3000
-    ):
-        return await message.answer("Проверь номер и текст. Формат /answer номер ответ")
-    try:
-        await bot.send_message(row[0], f"Поддержка Солика · №{ref}\n{body}")
-    except TelegramAPIError:
-        return await message.answer(
-            "Доставка не подтверждена. Обращение осталось открытым."
-        )
-    with db:
-        db.execute("UPDATE tickets SET reply=? WHERE id=?", (body, ref))
-    await message.answer("Ответ отправлен.")
+    if message.chat.type!="private":return
+    uid=message.from_user.id
+    args=(command.args or "").strip()
+    if command.command in ("help","paysupport"):
+        checkout.clear(net.db,uid)
+        if not args:return await support.prompt(message,net.db,uid,bot.id)
+        return await support.submit(message,net.db,manager,sponsor_bot or bot,args)
+    if uid!=manager or mirrors.current.get():return
+    if command.command=="tickets":return await support.inbox(message,net.db,uid,True)
+    ref,_,body=args.partition(" ")
+    return await support.respond(message,net.db,bot,ref,body)
 
 
+dp.include_router(support.router)
+dp.include_router(sponsor_admin.router)
 dp.include_router(mirrors.router)
 dp.include_router(mailing.router)
 dp.include_router(admin.router)
@@ -494,7 +474,7 @@ async def startup_silver(bot, username):
         return
     owner = manager_id() if username.lower() == "solikstarsbot" else None
     try:
-        url = await asyncio.wait_for(icons.silver(bot, username, owner), timeout=35)
+        url = await asyncio.wait_for(icons.silver(bot, username, owner), timeout=90)
         print(f"Silver ready · {url}", flush=True)
     except (TelegramAPIError, ValueError, OSError, asyncio.TimeoutError) as exc:
         reason = (

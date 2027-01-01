@@ -12,7 +12,7 @@ from aiogram import Router, F
 from aiogram.filters import Command
 from aiogram.types import InlineKeyboardMarkup, LabeledPrice
 from aiogram.exceptions import TelegramAPIError
-from icons import premium_button, coin
+from icons import premium_button, coin, rich
 from operations import MSK, stamp
 
 router = Router()
@@ -218,7 +218,7 @@ def catalog(db, u, offset=0):
         "Цена за сутки указана у каждого лота\n\n"
     )
     if free:
-        text += f"Свободно · {free}\nВыбери подарок и подтверди профиль Telegram. Через сутки подарок вернётся в каталог."
+        text += f"<b>Свободно · {free}</b>\n<blockquote>Выбери подарок и подтверди профиль. Через сутки подарок вернётся в каталог.</blockquote>"
     elif groups:
         text += "Все подарки заняты."
     else:
@@ -574,7 +574,7 @@ async def daily(db, u, bot, username):
 
 
 def silver_text(text):
-    return re.sub(r"(?<=\d) S\b", " " + coin(), text)
+    return re.sub(r"(?<=\d) S\b", " " + coin(), text, count=2)
 
 
 def with_home(rows):
@@ -596,14 +596,14 @@ async def cancel_search(message):
 
 def free_menu(mode=""):
     if not mode:
-        return "<b>Бесплатные NFT</b>\nВыбери тип аренды на сутки.", [[key("NFT","choose:list"),key("NFT USERNAME","choose:handles")]]
+        return rich("nft","💎")+" <b>Бесплатные NFT</b>\n<blockquote>Что хочешь взять на сутки?</blockquote>", [[key("NFT","choose:list"),key("NFT USERNAME","choose:handles")]]
     import rent_app,mirrors
     from aiogram.types import InlineKeyboardButton,WebAppInfo
     rows=[]
     if rent_app.origin().startswith("https://"):
         rows.append([InlineKeyboardButton(text="Открыть в мини-апп",web_app=WebAppInfo(url=rent_app.origin()+"/free/?kind="+mode+"&bot="+str(mirrors.current.get() or "")))])
     rows.extend([[key("Выбрать здесь",mode)],[key("Назад","free")]])
-    return "Юзернеймы · 24 часа" if mode=="handles" else "Подарки · 24 часа",rows
+    return (rich("handle","📧")+" <b>Юзернеймы · 24 часа</b>" if mode=="handles" else rich("gift","🎁")+" <b>Подарки · 24 часа</b>"),rows
 
 def search_reply(message):
     entry = _searches.get(message.from_user.id)
@@ -704,7 +704,7 @@ async def click(call, net, bot, username, manager):
             text = await fragment_link.verify(db,bot,u,int(v[0]))
             rows = [[key("Мои NFT","mine")]]
         elif a == "mine":
-            text = "Мои заявки · МСК"
+            text = rich("clock","🕘")+" <b>Мои NFT</b> · МСК"
             states = dict(
                 pending="на проверке",
                 active="аренда",
@@ -729,10 +729,10 @@ async def click(call, net, bot, username, manager):
                     if a == "daily"
                     else ""
                 )
-                + f"Баланс · {points(balance(db, u))} S\n\nПобеждай в играх · сумма S указана в каждом раунде.\n\nДобавь @{username} в био и забирай бонус раз в день по Москве. Без NFT · 10 S, с 1–4 видимыми NFT · 25 S, с 5 и больше · 50 S.\n\nВидео о Солике · /tiktok ссылка\nСумму определяет владелец после проверки."
+                + f"<b>Баланс · {points(balance(db,u))} S</b>\n<blockquote>+500 S за канал спонсора.\n+10–50 S в день за @{username} в био.</blockquote>\nВидео о Солике · /tiktok ссылка"
             )
             rows = [
-                [premium_button(text="Игры за S", callback_data="menu:events")],
+                [premium_button(text="Спонсоры",callback_data="sp:list")],
                 [key("Проверить профиль", "daily")],
             ]
         elif a in ("link", "linked"):
