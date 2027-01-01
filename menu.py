@@ -79,7 +79,7 @@ def menu(page, net, uid, username, owner=0, name="друг"):
         )
         rows = [
             [club.key("БЕСПЛАТНО НФТ","free").model_copy(update={"style":"success"})],
-            [club.key("Аренда NFT","rental"),club.key("Купить NFT","sale")],
+            [club.key("Аренда NFT","rental")],
             [key("Купить звёзды","stars"),club.key("Premium","premium")],
             [club.key("Мои NFT","mine"),club.key("Заработать S","earn")],
             [key("Раздачи","events"),key("Профиль","profile")],
@@ -261,7 +261,7 @@ def menu(page, net, uid, username, owner=0, name="друг"):
             [club.key("Бесплатные NFT", "list")],
             [club.key("Заработать S", "earn"), club.key("Мои NFT", "mine")],
             [club.key("Premium", "premium"), key("Купить звёзды", "stars")],
-            [key("Подарки", "gifts"), club.key("Выкуп за S", "sale")],
+            [key("Подарки", "gifts")],
             [key("Мои заявки", "orders"), key("Поддержка", "helpdesk")],
         ]
         name = os.getenv("TRAFFIC_EMOJI", "").lstrip("@")

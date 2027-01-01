@@ -40,7 +40,6 @@ def demo_club(db,reverse):
     add("handles",club.gifts(db,3,"handles"))
     for i in ids:
         add(f"lot:{i}:group",club.lot(db,3,i))
-    add("sale",club.gifts(db,3,"sale"))
     for watch in (0,1):
         db.execute("UPDATE sol_people SET watch=? WHERE uid=3",(watch,))
         add(f"list{watch}",club.catalog(db,3))
@@ -48,8 +47,6 @@ def demo_club(db,reverse):
         add(f"models:{i}",club.models(db,3,i))
         add(f"group:{i}",club.gifts(db,3,"group",str(i)))
         add(f"lot:{i}:group",club.lot(db,3,i))
-        if price:
-            add(f"lot:{i}:sale",club.lot(db,3,i,"sale"))
     for kind in rentals.CATEGORIES:
         names = ["@solstice","@polaris","@silver","@winter","@snowdrop","@frost","@northern","@comet"] if kind=="names" else [club.title(slug) for slug,_ in samples]
         batch=rentals.Batch(kind, items=[

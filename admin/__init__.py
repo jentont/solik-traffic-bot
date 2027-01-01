@@ -64,7 +64,7 @@ async def start(message, manager):
 
 examples = {
     "tariff": "Введи параметр и значение. low 2000 · high 3000 · threshold 10 · missing 3000 · name 3000. Коллекция c:PlushPepe 50000, модель m:PlushPepe:Rare 60000. Цена 0 убирает исключение.",
-    "nftadd": "Название и цена выкупа в S · PlushPepe-123 30000",
+    "nftadd": "Название и номер подарка · PlushPepe-123",
     "nftremove": "Номер лота · 12",
     "nftopen": "Номера лотов · 2 3 или all",
     "nftjob": "Номер и действие · 14 issued (выдан), 14 cancel (вернуть S) или 14 free (отвязка проверена)",

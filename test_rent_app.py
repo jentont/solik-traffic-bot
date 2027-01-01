@@ -41,6 +41,24 @@ class RentalTests(unittest.IsolatedAsyncioTestCase):
     async def step(self):
         await delivery.process(self.net, self.bot, 1, self.row())
 
+    async def test_host_port(self):
+        import aiohttp
+        with patch.dict(os.environ, {"PORT":"0","RENT_ORIGIN":"https://example.org"}, clear=True), patch.object(delivery,"run",new_callable=AsyncMock):
+            self.assertEqual(app.listen_address(), ("0.0.0.0",0))
+            runner = await app.start(self.net, AsyncMock(), 1)
+            try:
+                host, port = runner.addresses[0]
+                self.assertEqual(host,"0.0.0.0")
+                async with aiohttp.ClientSession() as session:
+                    for path in ("/free/","/rent/"):
+                        async with session.get(f"http://127.0.0.1:{port}{path}") as response:
+                            self.assertEqual(response.status,200)
+                            self.assertIn("html",response.content_type)
+            finally:
+                await runner.cleanup()
+            os.environ.update(RENT_PORT="8091", RENT_BIND="127.0.0.1")
+            self.assertEqual(app.listen_address(), ("127.0.0.1",8091))
+
     def test_price(self):
         self.assertEqual(app.price(950000000, False, 80), 114)
         self.assertEqual(app.price(950000000, True), 1134020619)

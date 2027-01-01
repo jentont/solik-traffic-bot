@@ -19,11 +19,11 @@ let watching=0
 function searchRows(mode,duration,value){
  const clean=v=>v.replace(/[\s@#-]/g,'').toLowerCase()
  const q=clean(value)
- if(mode==='list'||mode==='sale'){
-  const offers=Object.entries(club).filter(([id])=>id.startsWith('club:lot:')&&id.endsWith(mode==='sale'?':sale':':group'))
+ if(mode==='list'){
+  const offers=Object.entries(club).filter(([id])=>id.startsWith('club:lot:')&&id.endsWith(':group')&&!club[id][0].startsWith('<b>@'))
   return offers.map(([id,[text,buttons]])=>{
    const title=text.split('</b>')[0].slice(3)
-   const suffix=mode==='sale'?' · '+buttons[1][0][0].split(' · ')[1]:''
+   const suffix=' · '+buttons[1][0][0].split(' · ')[1].split(' /')[0]
    return [[title+suffix,id,'gift']]
   }).filter(row=>clean(row[0][0]).includes(q))
  }
@@ -56,7 +56,7 @@ if(id.startsWith('club:')){
  }
  ;[text,rows]=club[id]||views[section]||['<b>Демо</b>\nРезерв и списание S отключены.',back]
  if(section==='find'){
-  const parent=['list','sale'].includes(mode)?'club:'+mode:'club:'+mode+':'+duration+':0:'+mode+':'
+  const parent=mode==='list'?'club:'+mode:'club:'+mode+':'+duration+':0:'+mode+':'
   const f=document.createElement('form')
   f.innerHTML='<input required maxlength="32" aria-label="Поиск" placeholder="'+(mode==='names'?'@username':'Название или номер')+'"><button>Найти</button>'
   f.onsubmit=e=>{

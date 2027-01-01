@@ -31,7 +31,8 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         self.assertRaises(ValueError, club.finish, d, i, "cancel")
         self.assertEqual(club.balance(d, 1), 2000)
         self.assertRaises(ValueError, club.book, d, 2, 1, "buy", 1)
-        club.finish(d, club.book(d, 2, 1, "buy", 30000), "issued")
+        self.assertRaises(ValueError, club.book, d, 2, 1, "buy", 30000)
+        club.finish(d, club.book(d, 2, 1, "rent", 2000), "issued")
         self.assertRaises(ValueError, club.book, d, 1, 1, "rent", 2000)
 
     async def test_release(self):

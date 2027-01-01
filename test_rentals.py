@@ -42,7 +42,7 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
                     _, markup = menu.menu(page, self.net, 23, "solik_demo", 1, "Ваня")
                     rows = markup.inline_keyboard
                     if page=="home":
-                        self.assertEqual([len(r) for r in rows],[1,2,2,2,2,1])
+                        self.assertEqual([len(r) for r in rows],[1,1,2,2,2,1])
                         self.assertEqual(rows[0][0].callback_data,"club:free")
                         self.assertEqual([b.style for r in rows for b in r if b.style],["success"])
                         self.assertEqual(bool(rows[0][0].icon_custom_emoji_id),mode=="1")
@@ -64,11 +64,9 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
         self.assertCountEqual(
             [row[0].text for row in rows[:-2]], ["Ice Cream #123 · 3 000 S", "Ice Cream #9 · 3 000 S"]
         )
-        _, rows = club.gifts(self.db, 23, "sale")
-        self.assertEqual(
-            [row[0].text for row in rows[:-2]],
-            ["Ice Cream #123 · 30 000 S", "Cat #8 · 170 000 S"],
-        )
+        self.assertEqual(labels[-2:], ["Поиск по названию", "Заработать S"])
+        self.assertTrue(all(b.callback_data.startswith(("club:models:", "club:list:", "club:find:list","club:earn")) for b in flat(club.catalog(self.db,23)[1])))
+        self.assertFalse(any("buy:" in (b.callback_data or "") for b in flat(club.lot(self.db,23,1)[1])))
         for i in [4, 5, 6]:
             with self.assertRaises(ValueError):
                 club.lot(self.db, 23, i)

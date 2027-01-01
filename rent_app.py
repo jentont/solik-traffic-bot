@@ -489,6 +489,12 @@ def create(net, bot, owner, demo=False):
     return app
 
 
+def listen_address() -> tuple[str, int]:
+    port = os.getenv("PORT")
+    host = os.getenv("RENT_BIND") or ("0.0.0.0" if port else "127.0.0.1")
+    return host, int(os.getenv("RENT_PORT") or port or "8091")
+
+
 async def start(net, bot, owner):
     setup(net.db)
     if not origin():
@@ -500,9 +506,9 @@ async def start(net, bot, owner):
         net.rentdb.row_factory = sqlite3.Row
     runner = web.AppRunner(create(net, bot, owner), access_log=None)
     await runner.setup()
-    await web.TCPSite(
-        runner, os.getenv("RENT_BIND", "127.0.0.1"), int(os.getenv("RENT_PORT", "8091"))
-    ).start()
+    host, port = listen_address()
+    await web.TCPSite(runner, host, port).start()
+    print(f"Mini App · {host}:{port} · /free/ /rent/", flush=True)
     return runner
 
 

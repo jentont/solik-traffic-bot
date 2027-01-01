@@ -79,9 +79,9 @@ def book(db, u, item, kind, amount, *, return_owner=None):
         if (
             not row
             or row[0] < 0
-            or kind not in ("rent", "buy")
+            or kind != "rent"
             or amount <= 0
-            or amount != (rate if kind == "rent" else row[0])
+            or amount != rate
         ):
             raise ValueError("Цена изменилась. Открой каталог заново.")
         if balance(db, u) < amount:
@@ -202,13 +202,10 @@ def gift_button(db, item, button):
 
 
 def catalog(db, u, offset=0):
-    watch = db.execute("SELECT watch FROM sol_people WHERE uid=?", (u,)).fetchone()[0]
     groups = {}
     free = 0
-    handles = 0
     for i, slug, _, state, _ in inventory(db):
         if slug.startswith("@"):
-            handles += not state
             continue
         name = title(slug).split(" #")[0]
         groups.setdefault(name.casefold(), [name, i, 0, 0])
@@ -222,28 +219,16 @@ def catalog(db, u, offset=0):
     if free:
         text += f"Свободно · {free}\nВыбери подарок и подтверди профиль Telegram. Через сутки подарок вернётся в каталог."
     elif groups:
-        text += "Все подарки заняты. " + ("Сообщу, когда освободится подарок." if watch else "Включи уведомления, чтобы узнать об освобождении.")
+        text += "Все подарки заняты."
     else:
-        text += "Подарков пока нет. " + ("Уведомления включены." if watch else "Включи уведомления, чтобы узнать о поступлении.")
+        text += "Подарков пока нет."
     rows = []
     for name,i,n,total in list(groups.values())[offset : offset + 10]:
         label = name + (f" · {n}/{total}" if total > 1 else "")
         button = key(label if n else label + " · занят", f"models:{i}")
         rows.append([gift_button(db,i,button) if n else button])
     pager(rows, len(groups), offset, 10, "list")
-    if groups:
-        rows.append([key("Поиск по названию", "find:list")])
-    rows.append([key(f"Юзернеймы · {handles} свободно · {points(pricing.config(db)['name'])} S", "handles")])
-    rows += [
-        [key("Заработать S", "earn"), key("Купить навсегда", "sale")],
-        [
-            key(
-                "Отключить уведомления" if watch else "Сообщить, когда освободится",
-                f"watch:{1 - watch}",
-            )
-        ],
-        [key("Мои NFT", "mine"), key("Аренда NFT", "rental")],
-    ]
+    rows.extend([[key("Поиск по названию", "find:list")], [key("Заработать S", "earn")]])
     return text, rows
 
 
@@ -287,18 +272,9 @@ def gifts(db, u, mode, term="", offset=0):
             raise ValueError("Проверь название.")
         items = [r for r in items if term in normalize(r[1])]
         label = f"Поиск · {term}"
-        if mode == "sale":
-            items = sorted(
-                (r for r in items if r[2] > 0 and not r[3]), key=lambda r: r[2]
-            )
-            label = "Купить навсегда"
-            if term:
-                back = "sale"
     text = f"<b>{label}</b>\nТвой баланс: {points(balance(db, u))} S\n"
     text += (
-        "Цена выкупа указана у каждого подарка."
-        if mode == "sale"
-        else f"Аренда @имени на 24 часа · {points(pricing.config(db)['name'])} S" if mode=="handles" else "Цена за 24 часа указана на кнопке"
+        f"Аренда @имени на 24 часа · {points(pricing.config(db)['name'])} S" if mode=="handles" else "Цена за 24 часа указана на кнопке"
     )
     rows = []
     for i, slug, sale, state, end in items[offset : offset + 6]:
@@ -310,12 +286,12 @@ def gifts(db, u, mode, term="", offset=0):
                 + ("до " + stamp(end) + " МСК" if end else "занят")
             )
         else:
-            suffix = f" · {points(sale)} S" if mode == "sale" else f" · {points(pricing.rate(db,i))} S"
+            suffix = f" · {points(pricing.rate(db,i))} S"
             rows.append(
                 [
                     gift_button(db,i,key(
                         title(slug) + suffix,
-                        f"lot:{i}:" + ("sale" if mode == "sale" else "group"),
+                        f"lot:{i}:group",
                     ))
                 ]
             )
@@ -326,21 +302,17 @@ def gifts(db, u, mode, term="", offset=0):
     if not items and mode == "handles":
         text += "\n\nСвободных юзернеймов пока нет."
     elif not items:
-        text += (
-            "\n\nПодарков для выкупа пока нет."
-            if mode == "sale" and not term
-            else "\n\nНичего не нашлось. Попробуй другое название."
-        )
+        text += "\n\nНичего не нашлось. Попробуй другое название."
     pager(rows, len(items), offset, 6, route)
     if mode == "handles":
         rows.append([key("Все коллекции", "list"), key("Заработать S", "earn")])
         return text, rows
     rows.append(
-        [key("Поиск по названию", "find:" + ("sale" if mode == "sale" else "list"))]
+        [key("Поиск по названию", "find:list")]
     )
     rows.append(
         [
-            key("К выкупу" if back == "sale" else "Все коллекции", back),
+            key("Все коллекции", back),
             key("Заработать S", "earn"),
         ]
     )
@@ -351,11 +323,11 @@ def lot(db, u, item, source="group", *, owner=None):
     r = next((x for x in inventory(db) if x[0] == item), None)
     if not r or r[3]:
         raise ValueError("Подарок уже недоступен. Обнови каталог.")
-    _, slug, sale, _, _ = r
+    if source == "sale":
+        raise ValueError("Выкуп отключён. Открой каталог аренды.")
+    slug = r[1]
     rate=pricing.rate(db,item)
     if leased.lease(db, item):
-        if source == "sale":
-            raise ValueError("Арендованный NFT нельзя купить.")
         handle = slug.startswith("@")
         if not handle and owner == u:
             return (
@@ -384,37 +356,14 @@ def lot(db, u, item, source="group", *, owner=None):
             rows,
         )
     text = (
-        f"<b>{title(slug)}</b>\nТвой баланс: {points(balance(db, u))} S\nЦена: {points(sale if source=='sale' else rate)} S\n\n"
+        f"<b>{title(slug)}</b>\nТвой баланс: {points(balance(db, u))} S\nЦена: {points(rate)} S\n\n"
         "Срок аренды начнётся после ручной выдачи. До этого S в резерве. При отказе они вернутся на баланс."
     )
     rows = [[premium_button(text="Посмотреть NFT", url="https://t.me/nft/" + slug)]]
-    if source != "sale":
-        rows.append(
-            [
-                key(
-                    f"Арендовать · {points(rate)} S / 24 ч",
-                    f"rent:{item}:{rate}",
-                    True,
-                )
-            ]
-        )
-    if sale:
-        rows.append(
-            [
-                key(
-                    f"Купить навсегда · {points(sale)} S",
-                    f"buy:{item}:{sale}",
-                    source == "sale",
-                )
-            ]
-        )
-    elif source == "sale":
-        raise ValueError("Выкуп больше недоступен.")
+    rows.append([key(f"Арендовать · {points(rate)} S / 24 ч", f"rent:{item}:{rate}", True)])
     rows.append(
         [
-            key("К выкупу", "sale")
-            if source == "sale"
-            else key("К коллекции", f"group:{item}"),
+            key("К коллекции", f"group:{item}"),
             key("Заработать S", "earn"),
         ]
     )
@@ -529,7 +478,7 @@ async def commands(message, command, net, manager, username, bot):
             ]
             lines += [
                 "/nftsync · мои аренды Marketapp",
-                "/nftadd PlushPepe-123 30000 · 0 без продажи",
+                "/nftadd PlushPepe-123",
                 "/nftremove ID · убрать свободный лот",
                 "/nftjob номер issued после выдачи, cancel для возврата S, free после проверки отвязки",
                 "/videoaward номер сумма · 0 отказ",
@@ -559,7 +508,7 @@ async def commands(message, command, net, manager, username, bot):
                 ).rowcount:
                     raise ValueError("Лот занят или отсутствует.")
         elif cmd == "nftadd":
-            slug, price = args.split()
+            slug = args
             if db.execute(
                 "SELECT 1 FROM sol_pool p JOIN sol_leases l ON l.item=p.id WHERE p.slug=?",
                 (slug,),
@@ -567,13 +516,12 @@ async def commands(message, command, net, manager, username, bot):
                 raise ValueError("Для арендованных NFT используй /nftopen.")
             if (
                 not re.fullmatch("[A-Za-z]{2,45}-[1-9][0-9]{0,10}", slug)
-                or not 0 <= int(price) <= 10**9
             ):
-                raise ValueError("Проверь название и цену.")
+                raise ValueError("Проверь название подарка.")
             with db:
                 db.execute(
                     "INSERT INTO sol_pool(slug,sale) VALUES(?,?) ON CONFLICT(slug) DO UPDATE SET sale=excluded.sale",
-                    (slug, int(price)),
+                    (slug, 0),
                 )
         elif cmd == "videoaward":
             i, n = map(int, args.split())
@@ -634,7 +582,6 @@ def with_home(rows):
 
 PROMPTS = {
     "list": "Пришли название или номер подарка в ответ на это сообщение.",
-    "sale": "Пришли название или номер подарка для выкупа в ответ на это сообщение.",
     "market": "Пришли название подарка из подборки Marketapp в ответ на это сообщение.",
     "names": "Пришли юзернейм или его часть из подборки Marketapp в ответ на это сообщение.",
 }
@@ -685,7 +632,7 @@ async def search(message, net):
         days, batch_id = filters
         text, rows = await market(mode, [days, "0", batch_id, query], db=net.db)
     else:
-        text, rows = gifts(net.db, u, "sale" if mode == "sale" else "results", query)
+        text, rows = gifts(net.db, u, "results", query)
     await show_card(message, "solik", silver_text(text), with_home(rows), "HTML")
 
 
@@ -721,7 +668,7 @@ async def click(call, net, bot, username, manager):
             raise ValueError("Веб-каталог ещё не подключён.")
         elif a == "rental":
             text, rows = rental()
-        elif a == "find":
+        elif a == "find" and v and v[0] in PROMPTS:
             await call.answer()
             await call.message.edit_reply_markup(reply_markup=with_home([[key("Отмена","free")]]))
             prompt = await call.message.answer(
@@ -743,7 +690,7 @@ async def click(call, net, bot, username, manager):
             text, rows = await market(kind, v, a == "flt", db=db)
         elif a=="models":
             text,rows=models(db,u,int(v[0]),int(v[1]) if len(v)>1 else 0)
-        elif a in ("group", "sale", "results", "handles","model"):
+        elif a in ("group", "results", "handles","model"):
             text, rows = gifts(
                 db, u, a, v[0] if v else "", int(v[1]) if len(v) > 1 else 0
             )
@@ -801,7 +748,7 @@ async def click(call, net, bot, username, manager):
             text, rows = await leased.connect(db, u, item, a == "linked")
         elif a == "lot":
             text, rows = lot(db, u, int(v[0]), v[1] if len(v) > 1 else "group", owner=manager)
-        elif a in ("rent", "buy"):
+        elif a == "rent":
             item = int(v[0])
             if leased.lease(db, item):
                 if db.execute("SELECT 1 FROM sol_pool WHERE id=? AND slug LIKE '@%'",(item,)).fetchone():
@@ -844,7 +791,7 @@ async def click(call, net, bot, username, manager):
             return await call.answer()
         else:
             raise ValueError("Открой меню заново.")
-        if a in ("earn", "daily", "mine", "buy", "rent"):
+        if a in ("earn", "daily", "mine", "rent"):
             rows.append([key("Бесплатные NFT", "list")])
         await call.answer()
         await show_card(
