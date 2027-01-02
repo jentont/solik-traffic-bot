@@ -72,28 +72,12 @@ async def handle(req, net, bot, owner):
         if selected != item or origin != "web" or cost != price:
             raise ValueError()
         offer = (slug, price, term, address)
-        if not address:
-            raise ValueError()
-        if uid in club._issuing or len(club._issuing) >= 12:
-            raise ValueError()
-        import asyncio
-
-        task = asyncio.create_task(
-            club.reserve_lease(db, client, owner, uid, item, "rent", cost, offer=offer)
+        text = fragment_link.instructions(db, uid, item, offer)
+        sent = await client.send_message(
+            uid, text, parse_mode="HTML", reply_markup=club.kb(fragment_link.actions())
         )
-        club._issuing[uid] = task
-        task.add_done_callback(lambda _: club._issuing.pop(uid, None))
-        try:
-            result = await asyncio.shield(task)
-        except leased.Unlinked:
-            result = fragment_link.UNLINKED
-        try:
-            await client.send_message(
-                uid, result, parse_mode=None, reply_markup=club.kb(fragment_link.actions())
-            )
-        except Exception:
-            return web.json_response(dict(result=result))
-        return web.json_response(dict(result=result, chat=True))
+        fragment_link.remember(db, uid, item, offer, client.id, sent.message_id)
+        return web.json_response(dict(result="Продолжи в чате бота. S пока не списаны.", chat=True))
     except Exception:
         return web.json_response(
             dict(

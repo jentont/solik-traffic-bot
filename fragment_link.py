@@ -1,4 +1,9 @@
-"""Fragment display instructions and verification of existing rentals."""
+"""MarketApp rental contract pairing and per-edition Telegram display verification."""
+
+import hashlib
+import json
+import re
+from urllib.parse import parse_qs, urlsplit
 
 import leased
 from icons import premium_button, rich
@@ -9,30 +14,108 @@ def setup(db):
         job INTEGER PRIMARY KEY, due INTEGER, deadline INTEGER)""")
     db.execute("""CREATE TABLE IF NOT EXISTS sol_fragment(
     uid INTEGER PRIMARY KEY, prompt INTEGER, item INTEGER, deadline INTEGER, job INTEGER)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS sol_pairings(
+        fingerprint BLOB PRIMARY KEY, job INTEGER UNIQUE NOT NULL)""")
 
 
-UNLINKED = (
-    "Привязка Fragment к NFT\n\n"
-    "Сервис аренды не подтвердил подключение твоего аккаунта. "
-    "Подарок не выдан, S не списаны. Открытие Fragment само по себе не подключает аккаунт к боту."
-)
+def validate(url):
+    try:
+        parts = urlsplit(url)
+        params = parse_qs(parts.query, strict_parsing=True)
+        (session,) = params["id"]
+        (request,) = params["r"]
+        payload = json.loads(request)
+        manifest = urlsplit(payload["manifestUrl"])
+        if (
+            len(url) <= 4096
+            and not parts.fragment
+            and url.startswith("tc://")
+            and not parts.netloc and parts.path in ("", "/")
+            and params["v"] == ["2"]
+            and re.fullmatch("[a-fA-F0-9]{64}", session)
+            and manifest.scheme == "https"
+            and manifest.netloc == "fragment.com"
+            and not manifest.query
+            and not manifest.fragment
+            and manifest.path.endswith(".json")
+            and all(i["name"] in ("ton_addr", "ton_proof") for i in payload["items"])
+            and any(i["name"] == "ton_addr" for i in payload["items"])
+        ):
+            return hashlib.sha256(bytes.fromhex(session)).digest()
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+        pass
+    raise ValueError("Скопируй свежую ссылку Connect TON с fragment.com.")
 
 
 def actions():
     return [
-        [premium_button(text="Как отобразить подарок?", callback_data="club:guide")],
-        [premium_button(text="Открыть Fragment", url="https://fragment.com/")],
+        [premium_button(text="Как отобразить подарок?", url="https://telegra.ph/Kak-privyazat-arendovannuyu-NFT-k-Telegram-11-01")],
+        [premium_button(text="Подключить Fragment", url="https://fragment.com/")],
     ]
 
 
-def guide():
+def instructions(db, uid, item, offer):
+    import club
+
+    slug, cost, term, address = offer
+    club.check_offer(db, item, *offer)
+    if not address or not leased.eligible(leased.lease(db, item)):
+        raise ValueError("Для этого подарка подключение недоступно.")
+    if club.balance(db, uid) < cost:
+        raise ValueError("Недостаточно S.")
     return (
-        f"{rich('nft', '💎')} <b>Отображение подарка</b>\n\n"
-        "1. Открой Fragment и войди в свой аккаунт.\n"
-        "2. В разделе My Assets → Gifts найди подарок и сверь его номер.\n"
-        "3. Если доступна кнопка Display on Telegram, выбери свой профиль.\n\n"
-        "Если подарка нет, проверь статус в «Мои NFT» или обратись в /help. "
-        "Ссылки авторизации остаются у тебя."
+        f"{rich('nft', '🔗')} <b>Привязка Fragment к NFT</b>\n\n"
+        f"{rich('gift', '🎁')} {club.title(slug)} · {club.duration()} · {club.points(cost)} S\n\n"
+        "Открой Fragment со своего аккаунта. Выбери Connect TON → QR → Copy Link. "
+        "Ответь на это сообщение своей ссылкой TON Connect в течение 10 минут.\n\n"
+        f"{rich('ticket', '📝')} Формат: <code>tc://...</code>\n\n"
+        "Бот передаст ссылку MarketApp для подключения контракта аренды и зарезервирует S. "
+        "Сутки начнутся после проверки показа в твоём профиле."
+    )
+
+
+def remember(db, uid, item, offer, bot_id, message_id):
+    import club
+
+    origin = f"fragment:{bot_id}:{message_id}"
+    with db:
+        db.execute("DELETE FROM sol_confirmations WHERE uid=? AND origin=?", (uid, origin))
+    club.check_offer(db, item, *offer)
+    club.confirmation(db, uid, item, origin)
+
+
+async def submit(db, message, owner):
+    import club
+
+    uid = message.from_user.id
+    origin = f"fragment:{message.bot.id}:{message.reply_to_message.message_id}"
+    row = db.execute(
+        """SELECT token FROM sol_confirmations
+           WHERE uid=? AND origin=? AND deadline>unixepoch()""", (uid, origin)
+    ).fetchone()
+    if not row:
+        raise ValueError("Карточка устарела. Выбери подарок заново.")
+    url = message.text.strip()
+    fingerprint = validate(url)
+    await leased.refresh(db)
+    item, slug, cost, term, _, address = club.consume(db, uid, row[0])
+    job = club.book(db, uid, item, "rent", cost, offer=(slug, cost, term, address),
+                    pairing=fingerprint)
+    try:
+        result = await leased.api(address + "/tonconnect/", {"tonconnect_url": url}, db=db)
+        if result.get("status") in ("error", "failed") or result.get("error"):
+            raise leased.Refusal()
+    except leased.Refusal:
+        club.finish(db, job, "cancel")
+        raise ValueError("Подключение отклонено. S возвращены. Открой подарок заново.") from None
+    except ValueError:
+        await club.notify(message.bot, owner, f"Проверь статус заявки №{job} · /nftadmin")
+        raise ValueError(f"Заявка №{job} на проверке. S в резерве. Повторять не нужно.") from None
+    await message.answer(
+        f"{club.title(slug)} · заявка №{job}\n\n"
+        "Открой Fragment → My Assets → Gifts. Сверь номер подарка и выбери "
+        "Display on Telegram для своего профиля. Ожидаем подтверждения показа.",
+        reply_markup=club.with_home([[club.key("Проверить показ", f"assigned:{job}")]]),
     )
 
 

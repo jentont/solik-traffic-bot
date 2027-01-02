@@ -149,7 +149,7 @@ def premium_button(*, text, callback_data=None, url=None):
         "Отмена": "reply",
         "Посмотреть NFT": "search",
         "Как отобразить подарок?": "support",
-        "Открыть Fragment": "nft",
+        "Подключить Fragment": "nft",
     }.get(text, symbol)
     if tab=="club:choose:list":icon="gift"
     if tab=="club:choose:handles":icon="users"

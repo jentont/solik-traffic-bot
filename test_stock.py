@@ -30,6 +30,63 @@ class Lifecycle(unittest.IsolatedAsyncioTestCase):
             discount_per_day=2,
         )
 
+    async def test_fragment_daily_handover(self):
+        from urllib.parse import urlencode
+        import json
+
+        db = self.db
+        leased.apply_snapshot(db, [(self.slug, self.addr, self.now + 30 * 86400, True)])
+        leased.enable(db, [1])
+        offer = (self.slug, 2000, 86400, self.addr)
+        bot = AsyncMock()
+        bot.id = 42
+        msg = SimpleNamespace(
+            bot=bot, from_user=SimpleNamespace(id=11),
+            reply_to_message=SimpleNamespace(message_id=7), answer=AsyncMock(),
+        )
+
+        def link(char):
+            request = {"manifestUrl": "https://fragment.com/tonconnect-manifest.json",
+                       "items": [{"name": "ton_addr"}]}
+            return "tc://?" + urlencode({"v": "2", "id": char * 64, "r": json.dumps(request)})
+
+        with patch("leased.sync", AsyncMock()), patch("leased.api", AsyncMock(return_value={})) as api:
+            fragment_link.remember(db, 11, 1, offer, bot.id, 7)
+            msg.text = link("a")
+            await fragment_link.submit(db, msg, 77)
+            self.assertEqual(api.await_args.args[0], self.addr + "/tonconnect/")
+            job, state, until = db.execute("SELECT id,state,until FROM sol_jobs").fetchone()
+            self.assertEqual((state, until), ("pending", None))
+            bot.get_user_gifts.return_value = SimpleNamespace(gifts=[], next_offset=None)
+            with self.assertRaises(ValueError):
+                await fragment_link.verify(db, bot, 11, job)
+            gift = SimpleNamespace(gift=SimpleNamespace(name=self.slug))
+            bot.get_user_gifts.return_value.gifts = [gift]
+            await fragment_link.verify(db, bot, 11, job)
+            self.assertAlmostEqual(db.execute("SELECT until FROM sol_jobs").fetchone()[0],
+                                   time.time() + 86400, delta=2)
+            club.setup(db)
+            with db:
+                db.execute("UPDATE sol_jobs SET until=unixepoch()")
+            await club.expire_jobs(bot, db, 77)
+            await club.expire_jobs(bot, db, 77)
+            self.assertIsNone(club.inventory(db)[0][3])
+            api.assert_awaited_once()
+            msg.from_user.id = 22
+            fragment_link.remember(db, 22, 1, offer, bot.id, 7)
+            with self.assertRaises(ValueError):
+                await fragment_link.submit(db, msg, 77)
+            self.assertEqual(club.balance(db, 22), 4000)
+            fragment_link.remember(db, 22, 1, offer, bot.id, 7)
+            msg.text = link("b")
+            await fragment_link.submit(db, msg, 77)
+            second = db.execute("SELECT id FROM sol_jobs WHERE uid=22").fetchone()[0]
+            with self.assertRaises(ValueError):
+                await fragment_link.verify(db, bot, 11, second)
+            await fragment_link.verify(db, bot, 22, second)
+            self.assertEqual(db.execute("SELECT uid FROM sol_jobs WHERE state='active'").fetchall(), [(22,)])
+            bot.get_user_gifts.assert_awaited_with(user_id=22, offset="", limit=100)
+
     async def test_daily_rotation(self):
         db = self.db
         leased.apply_snapshot(
@@ -138,7 +195,7 @@ class Lifecycle(unittest.IsolatedAsyncioTestCase):
 
     async def test_fragment(self):
         guide, website = fragment_link.actions()
-        self.assertEqual(guide[0].callback_data, "club:guide")
+        self.assertIn("telegra.ph/Kak-privyazat", guide[0].url)
         self.assertEqual(website[0].url, "https://fragment.com/")
         db = self.db
         leased.apply_snapshot(

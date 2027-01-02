@@ -108,7 +108,7 @@ def check_offer(db, item, slug, cost, term, address):
         raise ValueError("Условия аренды изменились. Открой подарок заново.")
 
 
-def book(db, u, item, kind, amount, *, offer=None):
+def book(db, u, item, kind, amount, *, offer=None, pairing=None):
     with db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute(
@@ -138,6 +138,15 @@ def book(db, u, item, kind, amount, *, offer=None):
         )
         if not cur.rowcount:
             raise ValueError("Этот подарок уже занят.")
+        if pairing is not None:
+            if not db.execute(
+                "INSERT OR IGNORE INTO sol_pairings VALUES(?,?)", (pairing, cur.lastrowid)
+            ).rowcount:
+                raise ValueError("Ссылка уже использована. Выбери подарок и создай новую ссылку.")
+            db.execute(
+                "INSERT INTO fragment_checks VALUES(?,unixepoch()+20,unixepoch()+300)",
+                (cur.lastrowid,),
+            )
         db.execute("INSERT INTO sol_rental_terms VALUES(?,?)", (cur.lastrowid, leased.TERM))
         db.execute("DELETE FROM sol_alerts WHERE job=? OR job IN (SELECT id FROM sol_jobs WHERE item=?)",(-item,item))
         db.execute(
@@ -531,6 +540,10 @@ async def commands(message, command, net, manager, username, bot):
                 ).fetchone()
             ):
                 await leased.sync(db)
+            if a == "issued" and db.execute(
+                "SELECT 1 FROM sol_pairings WHERE job=?", (int(i),)
+            ).fetchone():
+                raise ValueError("Для Fragment требуется проверка показа.")
             finish(db, int(i), a)
         else:
             return
@@ -617,6 +630,29 @@ async def search(message, net):
     await show_card(message, "solik", silver_text(text), with_home(rows), "HTML")
 
 
+_issuing = {}
+
+
+@router.message(F.chat.type == "private", F.reply_to_message, F.text.startswith("tc://"))
+async def fragment_reply(message, net, manager):
+    try:
+        await message.delete()
+    except TelegramAPIError:
+        pass
+    if message.forward_origin:
+        return await message.answer("Используй только свою ссылку из Fragment.")
+    uid = message.from_user.id
+    if uid in _issuing:
+        return await message.answer("Подключение уже проверяется.")
+    task = asyncio.create_task(fragment_link.submit(net.db, message, manager))
+    _issuing[uid] = task
+    task.add_done_callback(lambda _: _issuing.pop(uid, None))
+    try:
+        await asyncio.shield(task)
+    except ValueError as exc:
+        await message.answer(str(exc)[:180], parse_mode=None)
+
+
 @router.callback_query(F.data.startswith("club:"), F.message.chat.type == "private")
 async def click(call, net, bot, username, manager):
     db = net.db
@@ -670,10 +706,7 @@ async def click(call, net, bot, username, manager):
             text, rows = gifts(
                 db, u, a, v[0] if v else "", int(v[1]) if len(v) > 1 else 0
             )
-        elif a == "guide":
-            text = fragment_link.guide()
-            rows = [fragment_link.actions()[1], [key("Мои NFT", "mine")]]
-        elif a in ("fragment", "link", "linked"):
+        elif a in ("fragment", "link", "linked", "guide"):
             raise ValueError("Открой подарок заново в разделе «Бесплатные NFT».")
         elif a == "assigned":
             if not db.execute("SELECT 1 FROM fragment_checks WHERE job=?", (int(v[0]),)).fetchone():
@@ -743,18 +776,12 @@ async def click(call, net, bot, username, manager):
         elif a == "confirm":
             item, slug, cost, term, origin, address = consume(db, u, v[0])
             offer = (slug, cost, term, address)
-            a = "rent"
-            if leased.lease(db, item):
-                if u in _issuing:
-                    return await call.answer("Проверяю твою аренду…")
-                if len(_issuing)>=12:
-                    return await call.answer("Сейчас много заявок. Повтори через несколько секунд.",show_alert=True)
-                await call.answer("Проверяю доступность…")
-                task = asyncio.create_task(issue_card(call.message,db,bot,manager,u,item,a,cost,offer))
-                _issuing[u]=task
-                task.add_done_callback(lambda _: _issuing.pop(u,None))
-                return
-            return await call.answer("Автоматическая выдача недоступна. S не списаны.", show_alert=True)
+            text = fragment_link.instructions(db, u, item, offer)
+            await call.answer()
+            sent = await show_card(call.message, "solik", silver_text(text),
+                                   kb(fragment_link.actions()), "HTML", edit=True, gift=slug)
+            fragment_link.remember(db, u, item, offer, bot.id, (sent or call.message).message_id)
+            return
         elif a == "premium":
             text, rows = premium()
         elif a == "invoice" and os.getenv("PREMIUM_SALES") == "1":
@@ -847,23 +874,6 @@ async def notify(bot, uid, text):
         await bot.send_message(uid, text)
     except (TelegramAPIError, TimeoutError):
         pass
-
-
-_issuing = {}
-
-
-async def issue_card(message,db,bot,owner,uid,item,kind,cost,offer):
-    try:
-        try:
-            text = await reserve_lease(db, bot, owner, uid, item, kind, cost, offer=offer)
-        except leased.Unlinked:
-            text = fragment_link.UNLINKED
-        except ValueError as exc:
-            text = str(exc)
-        await show_card(message, "solik", silver_text(text), kb(fragment_link.actions()),
-                        "HTML", edit=True, gift=offer[0])
-    except (ValueError, TelegramAPIError):
-        await notify(bot, uid, "Проверь статус заявки в разделе «Мои NFT».")
 
 
 async def reserve_lease(db, bot, owner, uid, item, kind, cost, *, offer=None):
