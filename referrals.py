@@ -100,8 +100,9 @@ def stats(db, uid):
 
 
 async def photo(db, bot, uid, art, text, rows):
+    cache_art = "chrome-v1:" + art
     cached = db.execute("SELECT file_id FROM friend_photos WHERE bot=? AND art=?",
-                        (bot.id,art)).fetchone()
+                        (bot.id,cache_art)).fetchone()
     path = Path(__file__).with_name(f"blue-{art}.jpg")
     try:
         sent = await bot.send_photo(uid, cached[0] if cached else FSInputFile(path),
@@ -114,7 +115,7 @@ async def photo(db, bot, uid, art, text, rows):
     if sent.photo:
         with db:
             db.execute("INSERT OR REPLACE INTO friend_photos VALUES(?,?,?)",
-                       (bot.id,art,sent.photo[-1].file_id))
+                       (bot.id,cache_art,sent.photo[-1].file_id))
 
 
 async def qualify(db, main, user, owner):
@@ -178,7 +179,7 @@ def invitation(url, premium):
     arrow = rich("nft","💎") if premium else "💎"
     return (f"{gift} <b>ТУТ БЕСПЛАТНАЯ АРЕНДА NFT</b>\n\n"
             "Выполняй задания, собирай монеты S и бери NFT-подарок для профиля Telegram на 24 часа.\n\n"
-            f"{arrow} <a href=\"{url}\">Выбрать подарок в Солике</a>")
+            f"{arrow} <a href=\"{url}\">Выбрать подарок в Solutions</a>")
 
 
 async def share(db, bot, user, username):
@@ -196,7 +197,7 @@ async def share(db, bot, user, username):
 
 async def inline(query, net, bot, username):
     db = net.db
-    row = db.execute("SELECT file_id FROM friend_photos WHERE bot=? AND art='invite'",(bot.id,)).fetchone()
+    row = db.execute("SELECT file_id FROM friend_photos WHERE bot=? AND art='chrome-v1:invite'",(bot.id,)).fetchone()
     results = []
     if row and query.query.strip()=="solik" and not query.from_user.is_bot:
         url = link(db,query.from_user.id,username)

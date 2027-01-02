@@ -40,7 +40,7 @@ async def choose(call, bot, net, sponsor_bot=None):
         rows.append([InlineKeyboardButton(text="В меню", callback_data="menu:home")])
         return await call.message.answer(
             "Пополнить баланс S\n\n1 ⭐ = 250 S. Выбери пакет и подтверди разовый платёж в Telegram. "
-            "S можно тратить в Солике. Поддержка /paysupport",
+            "S можно тратить в Solutions. Поддержка /paysupport",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
     if value not in {str(n) for n in PACKS}:
         return await call.answer("Открой пополнение заново.", show_alert=True)
@@ -48,7 +48,7 @@ async def choose(call, bot, net, sponsor_bot=None):
     amount = int(value)
     uid = call.from_user.id
     ref = order(net.db, bot.id, uid, amount)
-    await bot.send_invoice(chat_id=uid, title=f"Солик · {amount*RATE} S",
+    await bot.send_invoice(chat_id=uid, title=f"Solutions · {amount*RATE} S",
         description=f"Пополнение на {amount*RATE} S. 1 ⭐ = 250 S. Поддержка /paysupport",
         payload=ref, provider_token="", currency="XTR", start_parameter="solikcoins",
         prices=[LabeledPrice(label="Монеты S", amount=amount)])

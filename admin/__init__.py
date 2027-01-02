@@ -27,7 +27,7 @@ def key(label: str, target: str):
 
 
 def home():
-    return "<b>Солик · Панель владельца</b>", [
+    return "<b>Solutions · Панель владельца</b>", [
         [key("Статистика", "adm:stats"), key("Маржа", "adm:margin")],
         [key("Аренда", "adm:rent"), key("Подключения", "menu:connections")],
         [key("Рассылка", "aud:mail"), key("Спонсоры", "sp:admin")],
@@ -50,7 +50,7 @@ async def render(msg: Message, text: str, rows, back="adm:home", edit=True):
     )
     if edit:
         try:
-            if not msg.photo:
+            if not (msg.photo or getattr(msg,"animation",None)):
                 return await msg.edit_text(text, **kw)
             if len(text.encode("utf-16-le")) <= 2000:
                 return await msg.edit_caption(caption=text, **kw)

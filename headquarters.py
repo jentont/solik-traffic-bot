@@ -150,7 +150,7 @@ def screen(page, db, uid, owner, key):
             else "Нет запланированных игр"
         )
         text = f"{rich('dashboard', '📊')} " + title(
-            "Штаб Солика" if uid == owner else "Команда Солика"
+            "Штаб Solutions" if uid == owner else "Команда Solutions"
         )
         text += f"\n\nЧатов  <b>{count('SELECT count(*) FROM chats WHERE active')}</b>   ·   Подписчиков  <b>{count('SELECT count(*) FROM alerts')}</b>\n"
         if uid == owner:

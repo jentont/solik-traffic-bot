@@ -101,7 +101,7 @@ def menu(page, net, uid, username, owner=0, name="друг"):
         text, rows = hq.screen(page, db, uid, owner, key)
     elif page == "terms":
         text = (
-            "Правила и возвраты · Солик\n\n"
+            "Правила и возвраты · Solutions\n\n"
             "Аренда NFT-подарков действует 24 часа. Стоимость в S указана перед подтверждением. При отмене заявки резерв вернётся на баланс.\n\n"
             "По прошлым заказам через Fragment или Telegram Premium напиши /paysupport и номер заказа.\n"
             "Если номера нет, укажи дату, сумму и товар. Поддержка сверит оплату и выдачу "
@@ -125,7 +125,7 @@ def menu(page, net, uid, username, owner=0, name="друг"):
     elif page in ("topup", "topup_help") and not checkout.sandbox():
         text = (
             "Пополнить свой баланс\n\nВыбери, сколько звёзд должно быть на балансе. Telegram учтёт остаток и предложит пакеты. Проверь количество и цену перед оплатой.\n\n"
-            "Если окно не открылось, перейди в Настройки → Мои звёзды → Пополнить баланс.\n\nПокупку обрабатывает Telegram. В заявках Солика она не появится."
+            "Если окно не открылось, перейди в Настройки → Мои звёзды → Пополнить баланс.\n\nПокупку обрабатывает Telegram. В заявках Solutions она не появится."
         )
         if page == "topup":
             rows = [
@@ -150,7 +150,7 @@ def menu(page, net, uid, username, owner=0, name="друг"):
         rows = [[key(ITEMS[sku], "pick_" + sku)] for sku in ("bear", "heart")]
         rows.append([key("Мои заявки", "orders")])
     elif page == "helpdesk":
-        text = rich("support","🎧")+" <b>Поддержка Солика</b>\n<blockquote>Создай тикет. Ответ придёт сюда. Не отправляй пароли и коды.</blockquote>"
+        text = rich("support","🎧")+" <b>Поддержка Solutions</b>\n<blockquote>Создай тикет. Ответ придёт сюда. Не отправляй пароли и коды.</blockquote>"
         rows = [[premium_button(text="Создать тикет",callback_data="tk:new"),premium_button(text="Мои обращения",callback_data="tk:mine")],[key("Инфо","terms"),key("Мои заявки","orders")]]
     elif page == "orders":
         text = "Последние заявки\n" + "\n".join(
@@ -162,7 +162,7 @@ def menu(page, net, uid, username, owner=0, name="друг"):
         )
     elif page == "rules":
         text = (
-            "Конкурсы Солика\n\n"
+            "Конкурсы Solutions\n\n"
             + "\n\n".join(
                 f"{name} · {contests.RULES[k]}" for k, name in contests.NAMES.items()
             )
@@ -170,7 +170,7 @@ def menu(page, net, uid, username, owner=0, name="друг"):
         )
         rows = [[key("К раздачам", "events"), key("Мои призы", "prizes")]]
     elif page == "events":
-        text = "Конкурсы Солика\n\nУгадай слово, Кубики, Реакция, Ребус, Угадай число, Поймай Солика и Топ активности.\n\nПобедитель получает S на баланс автоматически. Цены за 24 часа смотри в каталоге NFT."
+        text = "Конкурсы Solutions\n\nУгадай слово, Кубики, Реакция, Ребус, Угадай число, Поймай Solutions и Топ активности.\n\nПобедитель получает S на баланс автоматически. Цены за 24 часа смотри в каталоге NFT."
         rows = []
         for gid, name, prompt, price, kind, amount in db.execute(
             """
@@ -372,7 +372,7 @@ async def navigate(call: CallbackQuery, net, username, bot, manager):
             )
         dest = "@" + call.from_user.username
         if page.startswith("pick_"):
-            text = f"{label} · {dest}\n\nОтправить заявку владельцу Солика? Он получит ваш ID и имя пользователя. Оплаты сейчас нет."
+            text = f"{label} · {dest}\n\nОтправить заявку владельцу Solutions? Он получит ваш ID и имя пользователя. Оплаты сейчас нет."
             keyboard = InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
@@ -434,7 +434,7 @@ async def navigate(call: CallbackQuery, net, username, bot, manager):
         )
     else:
         await call.answer()
-    if hq.is_panel(page) and not call.message.photo:
+    if hq.is_panel(page) and not (call.message.photo or call.message.animation):
         from admin import render
         return await render(call.message,text,keyboard.inline_keyboard,None)
     try:

@@ -6,7 +6,7 @@ from PIL import Image
 from aiogram.types import BufferedInputFile, InputProfilePhotoStatic
 from aiogram.exceptions import TelegramAPIError
 
-NAME = "Солик | Бесплатные NFT"
+NAME = "Solutions | Free NFT Rent"
 
 
 async def apply(bot, profile, db):
@@ -16,7 +16,7 @@ async def apply(bot, profile, db):
         db.execute(
             "CREATE TABLE IF NOT EXISTS sol_profile_updates(bot INTEGER, version TEXT, PRIMARY KEY(bot,version))"
         )
-    desc_key = profile.id, "blue-daily-1"
+    desc_key = profile.id, "solutions-text-v1"
     if not db.execute(
         "SELECT 1 FROM sol_profile_updates WHERE bot=? AND version=?", desc_key
     ).fetchone():
@@ -27,7 +27,7 @@ async def apply(bot, profile, db):
                     language_code=lang,
                 )
                 await bot.set_my_description(
-                    description="Привет, я Солик!\n\nЗдесь можно взять NFT-подарок на 24 часа без оплаты деньгами.\n\nПройди капчу, подпишись на каналы спонсоров и нажми «Проверить». За каждый канал ты получишь 500 S один раз.\n\nВыбери NFT в каталоге и подтверди аренду. Нужна помощь? Открой «Помощь» и создай тикет.",
+                    description="Solutions | Free NFT Rent\n\nЗдесь можно взять NFT-подарок на 24 часа без оплаты деньгами.\n\nПройди капчу, подпишись на каналы спонсоров и нажми «Проверить». За каждый канал ты получишь 500 S один раз.\n\nВыбери NFT в каталоге и подтверди аренду. Нужна помощь? Открой «Помощь» и создай тикет.",
                     language_code=lang,
                 )
             with db:
@@ -36,22 +36,20 @@ async def apply(bot, profile, db):
                 )
         except (TelegramAPIError, TimeoutError) as err:
             print("Solik descriptions unavailable", type(err).__name__, flush=True)
-    key = profile.id, "transparent-nft-2"
+    key = profile.id, "solutions-chrome-v1"
     if db.execute(
         "SELECT 1 FROM sol_profile_updates WHERE bot=? AND version=?", key
     ).fetchone():
         return
     try:
-        with Image.open(Path(__file__).with_name("solik-transparent.png")) as photo:
+        with Image.open(Path(__file__).with_name("solutions-avatar.png")) as photo:
             data = BytesIO()
-            canvas = Image.new("RGB", photo.size, "#090a0d")
-            canvas.paste(photo, mask=photo.getchannel('A'))
-            canvas.save(data, format='JPEG', quality=94)
+            photo.convert("RGB").save(data, format='JPEG', quality=94)
         for lang in ("", "ru"):
             await bot.set_my_name(name=NAME, language_code=lang)
         await bot.set_my_profile_photo(
             photo=InputProfilePhotoStatic(
-                photo=BufferedInputFile(data.getvalue(), filename="solik.jpg")
+                photo=BufferedInputFile(data.getvalue(), filename="solutions.jpg")
             )
         )
     except (OSError, TelegramAPIError, TimeoutError) as err:

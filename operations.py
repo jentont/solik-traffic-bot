@@ -85,7 +85,7 @@ async def reminders(bot, net):
                     try:
                         await bot.send_message(
                             uid,
-                            f"Солик · {stamp(start)} МСК\n{title}\nhttps://t.me/{name}\nОтключить напоминания — /start",
+                            f"Solutions · {stamp(start)} МСК\n{title}\nhttps://t.me/{name}\nОтключить напоминания — /start",
                         )
                     except TelegramAPIError:
                         pass

@@ -759,7 +759,7 @@ async def click(call, net, bot, username, manager):
                     if a == "daily"
                     else ""
                 )
-                + f"<b>Баланс · {points(balance(db,u))} S</b>\n<blockquote>+500 S за канал спонсора.\n{friend_bonus}+10–50 S в день за @{username} в био.</blockquote>\nВидео о Солике · /tiktok ссылка"
+                + f"<b>Баланс · {points(balance(db,u))} S</b>\n<blockquote>+500 S за канал спонсора.\n{friend_bonus}+10–50 S в день за @{username} в био.</blockquote>\nВидео о Solutions · /tiktok ссылка"
             )
             rows = [
                 [premium_button(text="Спонсоры",callback_data="sp:list")],

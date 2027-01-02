@@ -11,7 +11,7 @@ class BannerTests(unittest.IsolatedAsyncioTestCase):
         net = Network(":memory:")
         self.addCleanup(net.db.close)
         for cmd, arg, art in [
-            ("start", "", "solik"),
+            ("start", "", "solutions-home.mp4"),
             ("start", "prizes", "prizes"),
             ("start", "services", "services"),
             ("services", "", "services"),
@@ -22,7 +22,7 @@ class BannerTests(unittest.IsolatedAsyncioTestCase):
                 ),
                 chat=SimpleNamespace(type="private", id=7),
                 sender_chat=None,
-                answer_photo=AsyncMock(),
+                answer_photo=AsyncMock(), answer_animation=AsyncMock(),
             )
             await handle(
                 msg,
@@ -32,8 +32,9 @@ class BannerTests(unittest.IsolatedAsyncioTestCase):
                 1,
                 "demo_bot",
             )
-            photo = msg.answer_photo.await_args.args[0]
-            self.assertEqual(Path(photo.path).name, art + ".png")
+            send = msg.answer_animation if art.endswith(".mp4") else msg.answer_photo
+            photo = send.await_args.args[0]
+            self.assertEqual(Path(photo.path).name, art if art.endswith(".mp4") else art + ".png")
             self.assertTrue(Path(photo.path).is_file())
 
     async def test_rejected_emoji_and_photo(self):
@@ -59,7 +60,10 @@ class BannerTests(unittest.IsolatedAsyncioTestCase):
         attempts = msg.answer_photo.await_args_list
         self.assertIn("tg-emoji", attempts[0].kwargs["caption"])
         self.assertNotIn("tg-emoji", attempts[1].kwargs["caption"])
-        self.assertEqual(attempts[1].kwargs["reply_markup"], kb)
+        from icons import limit_buttons
+        limited = kb.model_copy(update={"inline_keyboard": limit_buttons(kb.inline_keyboard, text)})
+        self.assertEqual(attempts[0].kwargs["reply_markup"], limited)
+        self.assertEqual(attempts[1].kwargs["reply_markup"], limited)
         self.assertIn("tg-emoji", attempts[2].kwargs["caption"])
         self.assertIsNone(
             attempts[2]
@@ -132,3 +136,36 @@ class BannerTests(unittest.IsolatedAsyncioTestCase):
             await icons.refresh(bot, "demo_bot")
             self.assertEqual(icons.IDS["star"], "1")
             bot.create_new_sticker_set.assert_not_awaited()
+
+    async def test_switch_animation_photo_and_back(self):
+        from cards import show_card
+        from aiogram.types import InlineKeyboardMarkup, InputMediaAnimation, InputMediaPhoto
+        kb = InlineKeyboardMarkup(inline_keyboard=[])
+        m = SimpleNamespace(photo=None, animation=SimpleNamespace(file_id="animation"), edit_media=AsyncMock())
+        await show_card(m,"blue-profile","Profile",kb,edit=True)
+        self.assertIsInstance(m.edit_media.await_args.kwargs["media"],InputMediaPhoto)
+        m.photo, m.animation = [SimpleNamespace(file_id="photo")], None
+        await show_card(m,"blue-home","Home",kb,edit=True)
+        self.assertIsInstance(m.edit_media.await_args.kwargs["media"],InputMediaAnimation)
+        self.assertEqual(m.edit_media.await_args.kwargs["reply_markup"],kb)
+
+    async def test_static_menu_fallback(self):
+        from aiogram.exceptions import TelegramBadRequest
+        from aiogram.methods import SendAnimation
+        from aiogram.types import InlineKeyboardMarkup
+        from cards import show_card
+        m=AsyncMock()
+        m.answer_animation.side_effect=TelegramBadRequest(method=SendAnimation(chat_id=7,animation="x"),message="invalid media")
+        await show_card(m,"blue-home","Home",InlineKeyboardMarkup(inline_keyboard=[]))
+        self.assertEqual(Path(m.answer_photo.await_args.args[0].path).name,"blue-home.jpg")
+
+    async def test_chrome_profile_once(self):
+        import solik_profile
+        net=Network(":memory:")
+        self.addCleanup(net.db.close)
+        bot=AsyncMock()
+        for username in ("unused_bot","SolikStarsBot","SolikStarsBot"):
+            await solik_profile.apply(bot,SimpleNamespace(id=1,username=username),net.db)
+        bot.set_my_profile_photo.assert_awaited_once()
+        self.assertEqual(bot.set_my_name.await_count,2)
+        self.assertEqual(bot.set_my_name.await_args.kwargs["name"],"Solutions | Free NFT Rent")

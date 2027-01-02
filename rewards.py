@@ -79,7 +79,7 @@ async def deliver(bot, db, gid):
     # Фиксируем попытку до обращения к Telegram. После сбоя повтор запрещён.
     try:
         ok = await bot.send_gift(
-            user_id=user, gift_id=gift, text=f"Солик · победа в игре №{gid}"
+            user_id=user, gift_id=gift, text=f"Solutions · победа в игре №{gid}"
         )
     except (TelegramAPIError, TimeoutError):
         ok = False

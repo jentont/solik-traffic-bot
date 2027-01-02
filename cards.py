@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 from html import unescape
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.types import FSInputFile, InputMediaPhoto, Message
+from aiogram.types import FSInputFile, InputMediaAnimation, InputMediaPhoto, Message
 
 cache = {}
 log = logging.getLogger(__name__)
@@ -30,12 +30,13 @@ async def show_card(message, art, text, keyboard, mode=None, *, edit=False, gift
     if art.startswith("blue-"):
         path = path.with_suffix(".jpg")
     import mirrors
+    editable = edit and (message.photo or getattr(message, "animation", None))
     if gift and re.fullmatch(r"[a-zA-Z]+-[0-9]+", gift):
         key = (mirrors.current.get(), gift.lower())
         url = f"https://nft.fragment.com/gift/{gift.lower()}.medium.jpg"
         try:
             media = cache.get(key, url)
-            if edit and message.photo:
+            if editable:
                 sent = await message.edit_media(
                     media=InputMediaPhoto(media=media, caption=text, parse_mode=mode),
                     reply_markup=keyboard,
@@ -53,6 +54,9 @@ async def show_card(message, art, text, keyboard, mode=None, *, edit=False, gift
             if "message is not modified" in exc.message.lower():
                 return
             cache.pop(key, None)
+    # Telegram displays silent H.264 as a looping GIF via sendAnimation.
+    motion = path.with_name("solutions-home.mp4")
+    animated = art == "blue-home" and motion.is_file()
     cache_key=(mirrors.current.get(),path)
     photo = path.is_file() and len(text.encode("utf-16-le")) <= 1900
     basic_text = re.sub(r"</?tg-emoji\b[^>]*>", "", text) if mode == "HTML" else text
@@ -65,6 +69,30 @@ async def show_card(message, art, text, keyboard, mode=None, *, edit=False, gift
         variants.extend([(basic_text, keyboard), (text, basic_kb)])
     if text != basic_text or basic_kb != keyboard:
         variants.append((basic_text, basic_kb))
+    if animated and photo:
+        animation_key = (mirrors.current.get(), motion)
+        for caption, buttons in variants:
+            media = cache.get(animation_key) or FSInputFile(motion)
+            try:
+                opts = dict(caption=caption, parse_mode=mode)
+                if editable:
+                    current = getattr(message, "animation", None)
+                    if current and current.file_id == media:
+                        return await message.edit_caption(**opts, reply_markup=buttons)
+                    sent = await message.edit_media(
+                        media=InputMediaAnimation(media=media, **opts), reply_markup=buttons)
+                else:
+                    sent = await message.answer_animation(media, **opts, reply_markup=buttons)
+                if isinstance(sent, Message) and sent.animation:
+                    cache[animation_key] = sent.animation.file_id
+                return sent
+            except TelegramBadRequest as exc:
+                if "not modified" in exc.message.lower():
+                    return
+                cache.pop(animation_key, None)
+                if not any(k in exc.message.lower() for k in ("emoji", "entities", "button")):
+                    break
+        log.warning("Menu animation rejected, using still banner")
     for attempt, (text, keyboard) in enumerate(variants):
         try:
             if not photo:
@@ -72,8 +100,8 @@ async def show_card(message, art, text, keyboard, mode=None, *, edit=False, gift
                     text, parse_mode=mode, reply_markup=keyboard
                 )
             media = cache.get(cache_key) or FSInputFile(path)
-            if edit and message.photo:
-                if isinstance(media, str) and message.photo[-1].file_id == media:
+            if editable:
+                if message.photo and isinstance(media, str) and message.photo[-1].file_id == media:
                     return await message.edit_caption(caption=text, parse_mode=mode, reply_markup=keyboard)
                 sent = await message.edit_media(
                     media=InputMediaPhoto(media=media, caption=text, parse_mode=mode),

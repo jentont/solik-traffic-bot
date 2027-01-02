@@ -159,7 +159,7 @@ async def check(db, bot, uid, award=False, *, cached=False, verified=None):
 
 def card(channels, bonus=0, failed=False, *, preview=False):
     rows = []
-    text = rich("sponsor", "📣") + " <b>Спонсоры Солика</b>\n"
+    text = rich("sponsor", "📣") + " <b>Спонсоры Solutions</b>\n"
     if bonus:
         text += f"Начислено <b>+{bonus:,} S</b>\n".replace(",", " ")
     if channels:
@@ -266,7 +266,7 @@ async def guard(handler, event, data):
         club.register(db, uid)
         if bonus:
             await msg.answer(f"Начислено +{bonus} S · баланс {club.balance(db, uid)} S")
-        if msg.photo:
+        if msg.photo or getattr(msg,"animation",None):
             try:
                 await msg.edit_reply_markup(reply_markup=None)
             except TelegramAPIError:

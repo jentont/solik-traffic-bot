@@ -146,7 +146,7 @@ class Sponsors(unittest.IsolatedAsyncioTestCase):
                 self.assertIn(
                     [
                         "символов",
-                        "Спонсоры Солика",
+                        "Спонсоры Solutions",
                         "Бесплатные NFT",
                         "Бесплатные NFT",
                         "владельца",
