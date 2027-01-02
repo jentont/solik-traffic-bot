@@ -89,8 +89,8 @@ def lots(db, page):
             active="занят", sold="продан", verify="на проверке", pending="в резерве"
         ).get(state)
         if not status:
-            if lease and lease[1] < time.time() + 86400 + leased.BUFFER:
-                status = "осталось меньше суток с запасом"
+            if lease and lease[1] < time.time() + leased.TERM + leased.BUFFER:
+                status = "осталось меньше 5 минут с запасом"
             elif lease and not leased.eligible(lease):
                 status = "нужна синхронизация или лот недоступен"
             elif sale < 0:

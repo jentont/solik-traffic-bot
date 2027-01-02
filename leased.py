@@ -7,7 +7,9 @@ import time
 from urllib.parse import urlsplit
 import aiohttp
 from aiogram.types import InlineKeyboardButton, CopyTextButton
-from rentals import DAY, key
+from rentals import key
+
+TERM = 5 * 60
 from operations import stamp
 
 
@@ -177,7 +179,7 @@ def lease(db, item):
 def eligible(row, buffer=BUFFER):
     now = int(time.time())
     return bool(
-        row and row[2] and row[1] >= now + DAY + buffer and row[3] >= now - 1800
+        row and row[2] and row[1] >= now + TERM + buffer and row[3] >= now - 1800
     )
 
 
@@ -185,7 +187,7 @@ def enable(db, ids):
     with db:
         for i in ids:
             if not eligible(lease(db, i)):
-                raise ValueError(f"Лот {i} недоступен на сутки. Обнови /nftsync.")
+                raise ValueError(f"Лот {i} недоступен на 5 минут. Обнови /nftsync.")
             db.execute("UPDATE sol_pool SET sale=0 WHERE id=?", (i,))
 
 
@@ -194,21 +196,14 @@ async def open_all(db,uid):
         WHERE sale<0 AND NOT EXISTS(SELECT 1 FROM sol_jobs WHERE item=p.id AND state IN ('pending','active','verify','sold'))""").fetchall()
     ids=[i for i,name in items if name.startswith("@") and eligible(lease(db,i))]
     gifts=[i for i,name in items if not name.startswith("@") and eligible(lease(db,i))]
-    note=""
-    if gifts:
-        try:
-            await require_account(db,uid)
-            ids.extend(gifts)
-        except ValueError:
-            note="\nДля подарков подтверди /nftreturn и повтори /nftopen all."
+    ids.extend(gifts)
     enable(db,ids)
-    return f"Добавлено в «Бесплатные NFT» · {len(ids)}. Публикация не снимает NFT с профиля."+note
+    return f"Добавлено в «Бесплатные NFT» · {len(ids)}. Публикация не снимает NFT с профиля."
 
 
 def report(db, *, handles_only=False):
     lines = [
         "Сервис аренды · время МСК",
-        "/nftreturn — подключить профиль для возврата подарков",
         "/nftopen all — открыть доступные за S",
         "/nftopen 1 2 3 — открыть выбранные",
         "/nftremove ID — скрыть лот",
@@ -226,7 +221,7 @@ def report(db, *, handles_only=False):
         FROM sol_leases l JOIN sol_pool p ON p.id=l.item WHERE expires>unixepoch() ORDER BY p.id"""):
         if handles_only and not slug.startswith("@"):
             continue
-        left = max(0, (end - int(time.time()) - BUFFER) // DAY)
+        left = max(0, (end - int(time.time()) - BUFFER) // TERM)
         row = lease(db, i)
         job = db.execute("SELECT state FROM sol_jobs WHERE item=? AND state IN ('pending','active','verify','sold')",(i,)).fetchone()
         if job:
@@ -236,14 +231,14 @@ def report(db, *, handles_only=False):
         elif not row[2]:
             state = "платный заказ"
         elif not left:
-            state = "осталось меньше суток с запасом"
+            state = "недостаточно времени с запасом"
         elif not eligible(row):
             state = "нужна синхронизация"
         elif sale < 0:
             state = "скрыт · /nftopen " + str(i)
         else:
             state = "в каталоге"
-        lines.append(f"{i} · {slug} · {stamp(end)} · до {left} сут. · {state}")
+        lines.append(f"{i} · {slug} · {stamp(end)} · до {left} выдач · {state}")
     return "\n".join(lines)[:4000]
 
 
@@ -286,11 +281,6 @@ async def connect(db, uid, item, check=False):
         else await api("tg/connect/", customer(uid), db=db)
     )
     if verified(data, uid):
-        if not item:
-            return (
-                "Профиль для возврата подтверждён. Нажми кнопку ниже, чтобы добавить подарки в «Бесплатные NFT».",
-                publication_rows(),
-            )
         return "Профиль подтверждён. Открой карточку и подтверди аренду.", [
             [key("К подарку", f"lot:{item}")]
         ]
@@ -328,10 +318,3 @@ async def display(db, address, uid, slug):
         or not result.get("displayed")
     ):
         raise ValueError("Требуется сверка отображения подарка.")
-
-
-def returns_due(db):
-    return db.execute("""SELECT j.id,l.address,p.slug,r.owner FROM sol_returns r
-        JOIN sol_jobs j ON j.id=r.job JOIN sol_pool p ON p.id=j.item
-        JOIN sol_leases l ON l.item=p.id
-        WHERE j.state='verify' AND r.retry<=unixepoch() ORDER BY r.retry LIMIT 1""").fetchone()

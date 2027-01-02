@@ -31,18 +31,45 @@ def setup_team(db):
 
 
 def database_path(demo=False, root=Path(__file__).resolve().parent):
-    # BotHost mounts persistent storage here. Windows uses the project data folder.
-    folder = (
-        Path("/app/data")
-        if os.name == "posix"
-        and Path("/app/data").is_dir()
-        and root.is_relative_to("/app")
-        else root / "data"
-    )
+    root = Path(root).resolve()
+    hosted = os.name == "posix" and root.is_relative_to("/app")
+    default = Path("/app/data") if hosted else root / "data"
+    folder = Path(os.getenv("DATA_DIR", "").strip() or default)
+    if not folder.is_absolute():
+        folder = root / folder
+    folder = folder.resolve()
+    if (
+        hosted
+        and not demo
+        and (not folder.is_relative_to("/app/data") or not Path("/app/data").is_dir())
+    ):
+        raise RuntimeError("Проверь постоянное хранилище BotHost и DATA_DIR=/app/data")
     folder.mkdir(parents=True, exist_ok=True)
     name = "demo.sqlite" if demo else "network.sqlite"
     target = folder / name
-    legacy = root / name
+    legacy = next(
+        (
+            p
+            for p in (default / name, root / "data" / name, root / name)
+            if p != target and p.is_file()
+        ),
+        root / name,
+    )
+    if target.exists() and not target.stat().st_size:
+        raise RuntimeError("Пустой файл базы. Проверьте подключение хранилища.")
+    if not target.exists() and (folder / (name + ".initialized")).exists():
+        raise RuntimeError("Прежняя база отсутствует. Проверьте том перед запуском.")
+    if (
+        hosted
+        and not demo
+        and not target.exists()
+        and not legacy.is_file()
+        and os.getenv("SOLIK_ALLOW_NEW_DB") != "1"
+    ):
+        raise RuntimeError(
+            "База Солика не найдена. Проверьте том /app/data. Для первого запуска SOLIK_ALLOW_NEW_DB=1."
+        )
+
     if not target.exists() and legacy.is_file():
         # Use SQLite backup so committed WAL changes are copied too.
         with TemporaryDirectory(dir=folder) as tmp:

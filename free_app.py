@@ -57,6 +57,8 @@ async def handle(req, net, bot, owner):
     try:
         item = int(body["id"])
         cost = pricing.rate(db, item)
+        if body.get("term") != leased.TERM:
+            return web.json_response(dict(error="Срок аренды изменился. Открой каталог заново."))
         if body.get("expected") != cost:
             return web.json_response(dict(error="Цена изменилась. Обнови каталог."))
         text, rows = club.lot(db, uid, item, owner=owner)

@@ -39,7 +39,7 @@ with sync_playwright() as p:
         click("Выбрать здесь")
         click("@frost_demo · 3 000 S")
         check_width()
-        assert t.get_by_text("Арендовать · 3 000 S / 24 ч", exact=True).count() == 1
+        assert t.get_by_text("Арендовать · 3 000 S / 5 мин", exact=True).count() == 1
         click("К списку")
         click("Все коллекции")
         click("Lol Pop · 2/2")

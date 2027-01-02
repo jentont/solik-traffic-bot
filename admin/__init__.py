@@ -30,20 +30,22 @@ def home():
     return "<b>Солик · Панель владельца</b>", [
         [key("Статистика", "adm:stats"), key("Маржа", "adm:margin")],
         [key("Аренда", "adm:rent"), key("Подключения", "menu:connections")],
-        [key("Рассылка", "aud:mail"),key("Спонсоры","sp:admin")],
-        [key("Тикеты","tk:admin")],
+        [key("Рассылка", "aud:mail"), key("Спонсоры", "sp:admin")],
+        [key("Тикеты", "tk:admin"), key("Выдать S", "adm:credit")],
         [key("Цены", "adm:prices"), key("Капча", "adm:captcha")],
-        [key("Игры и чаты", "menu:panel")],
+        [key("Игры и чаты", "menu:panel"),key("База данных","db:home")],
         [key("В меню", "menu:home")],
     ]
 
 
 async def render(msg: Message, text: str, rows, back="adm:home", edit=True):
     from icons import limit_buttons
+
     if back:
         rows = rows + [[key("Назад", back), key("В админку", "adm:home")]]
     kw = dict(
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=limit_buttons(rows,text)), parse_mode="HTML"
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=limit_buttons(rows, text)),
+        parse_mode="HTML",
     )
     if edit:
         try:
@@ -65,6 +67,7 @@ async def start(message, manager):
 
 
 examples = {
+    "credit": "Введи Telegram ID и сумму S через пробел. Например, 123456789 500.",
     "tariff": "Введи параметр и значение. low 2000 · high 3000 · threshold 10 · missing 3000 · name 3000. Коллекция c:PlushPepe 50000, модель m:PlushPepe:Rare 60000. Цена 0 убирает исключение.",
     "nftadd": "Название и номер подарка · PlushPepe-123",
     "nftremove": "Номер лота · 12",
@@ -73,6 +76,23 @@ examples = {
     "videoaward": "Номер видео и награда · 5 100 или 5 0 для отказа",
     "nftunlink": "Для отключения профиля введи ДА",
 }
+
+
+def credit_args(db, text):
+    fields = text.split()
+    if len(fields) != 2 or not all(v.isdecimal() and len(v) <= 16 for v in fields):
+        raise ValueError("Введи ID и сумму целыми числами.")
+    uid, amount = map(int, fields)
+    if not 0 < uid < 2**52 or not 1 <= amount <= 1_000_000:
+        raise ValueError("Проверь ID и сумму от 1 до 1 000 000 S.")
+    if not db.execute(
+        "SELECT 1 FROM audience WHERE uid=? UNION SELECT 1 FROM sol_people WHERE uid=?",
+        (uid, uid),
+    ).fetchone():
+        raise ValueError(
+            "Пользователь не найден. Попроси его открыть бота и нажать /start."
+        )
+    return uid, amount
 
 
 async def ask(message, manager, db, action):
@@ -107,6 +127,25 @@ async def receive(message, manager, net):
             message,
             "Слишком длинный ответ. Запусти действие заново и введи до 160 символов.",
             [],
+            "adm:home",
+            False,
+        )
+    if row[1] == "credit":
+        try:
+            uid, amount = credit_args(net.db, message.text)
+        except ValueError as exc:
+            return await render(
+                message, str(exc), [[key("Повторить", "adm:credit")]], "adm:home", False
+            )
+        return await render(
+            message,
+            f"Начислить <b>{amount} S</b> пользователю <code>{uid}</code>?",
+            [
+                [
+                    key("Подтвердить", f"adm:apply:{row[0]}"),
+                    key("Отмена", f"adm:cancel:{row[0]}"),
+                ]
+            ],
             "adm:home",
             False,
         )
@@ -186,7 +225,6 @@ async def navigate(call, net, manager, bot, username):
                     key("Наградить видео", "adm:videoaward"),
                 ],
                 [
-                    key("Профиль возврата", "adm:nftreturn"),
                     key("Отключить", "adm:nftunlink"),
                 ],
             ]
@@ -202,6 +240,19 @@ async def navigate(call, net, manager, bot, username):
                         "DELETE FROM admin_inputs WHERE id=? AND bot=? AND owner=? AND expires>unixepoch() RETURNING action,args",
                         (int(params[0]), mirrors.current.get(), manager),
                     ).fetchone()
+                    if row and action == "apply" and row[0] == "credit":
+                        uid, amount = credit_args(db, row[1] or "")
+                        db.execute(
+                            "INSERT INTO sol_points(ref,uid,delta) VALUES(?,?,?)",
+                            (f"admin-credit:{int(params[0])}", uid, amount),
+                        )
+                if row and action == "apply" and row[0] == "credit":
+                    return await render(
+                        msg,
+                        f"<b>Начислено {amount} S</b>\nID · <code>{uid}</code>\nБаланс · {club.balance(db, uid)} S",
+                        [],
+                        "adm:home",
+                    )
                 if action == "cancel" or not row:
                     return await render(msg, "Отменено или срок истёк.", [], "adm:rent")
                 action, args = row

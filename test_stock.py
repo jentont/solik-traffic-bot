@@ -54,24 +54,20 @@ class Lifecycle(unittest.IsolatedAsyncioTestCase):
             display.assert_awaited_once_with(db, self.addr, 11, self.slug)
             self.assertAlmostEqual(
                 db.execute("SELECT until FROM sol_jobs").fetchone()[0],
-                time.time() + 86400,
+                time.time() + 300,
                 delta=2,
             )
             with db:
-                db.execute("UPDATE sol_jobs SET state='verify',until=unixepoch()-1")
-            display.side_effect = ValueError()
-            await club.return_one(bot, db)
+                db.execute("UPDATE sol_jobs SET until=unixepoch()-1")
+            await club.expire_jobs(bot, db, 77)
+            display.assert_awaited_once_with(db, self.addr, 11, self.slug)
             with self.assertRaises(ValueError):
                 await rent(22)
-            with db:
-                db.execute("UPDATE sol_returns SET retry=0")
-            display.side_effect = None
-            await club.return_one(bot, db)
-            display.assert_awaited_with(db, self.addr, 77, self.slug)
+            club.finish(db, db.execute("SELECT id FROM sol_jobs WHERE state='verify'").fetchone()[0], "free")
             self.assertTrue(
                 db.execute("SELECT 1 FROM sol_alerts WHERE uid=22").fetchone()
             )
-            self.assertIn("слетел", bot.send_message.await_args.args[1])
+            self.assertIn("Снятие проверяется", bot.send_message.await_args.args[1])
             await rent(22)
             display.assert_awaited_with(db, self.addr, 22, self.slug)
             self.assertFalse(db.execute("SELECT 1 FROM sol_alerts").fetchone())
@@ -217,13 +213,7 @@ class Lifecycle(unittest.IsolatedAsyncioTestCase):
             bot.add_sticker_to_set.assert_awaited_once()
         self.assertEqual(club.catalog(db, 11)[1][0][0].icon_custom_emoji_id, "999")
 
-    async def test_publish_button_after_login_and_empty_command(self):
-        with patch(
-            "leased.api",
-            AsyncMock(return_value={"status": "confirmed", "telegram": {"id": 77}}),
-        ):
-            _, rows = await leased.connect(self.db, 77, 0, True)
-        self.assertEqual(rows[0][0].callback_data, "menu:stock:open")
+    async def test_publish_button_and_empty_command(self):
         msg = SimpleNamespace(from_user=SimpleNamespace(id=77), answer=AsyncMock())
         cmd = SimpleNamespace(command="nftopen", args=None)
         await club.commands(msg, cmd, SimpleNamespace(db=self.db), 77, "demo", None)

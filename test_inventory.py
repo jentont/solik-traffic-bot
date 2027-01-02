@@ -22,7 +22,9 @@ class SolikTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(env.stop)
         self.db = Network(":memory:").db
         self.addCleanup(self.db.close)
-        self.db.execute("INSERT INTO quotes_s VALUES(1,\'Standard\',5000000000,unixepoch())")
+        self.db.execute(
+            "INSERT INTO quotes_s VALUES(1,'Standard',5000000000,unixepoch())"
+        )
         club.register(self.db, 23)
         with self.db:
             self.db.execute(
@@ -58,11 +60,11 @@ class SolikTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             club.finish(self.db, job, "cancel")
         leased.apply_snapshot(
-            self.db, [("MoodPack-1", "A" * 48, int(time.time()) + 86400, True)]
+            self.db, [("MoodPack-1", "A" * 48, int(time.time()) + 300, True)]
         )
         self.assertFalse(club.inventory(self.db))
         with self.assertRaises(ValueError):
-            club.book(self.db, 23, 1, "rent", 2000, return_owner=77)
+            club.book(self.db, 23, 1, "rent", 2000)
 
     async def test_return_and_refusal(self):
         self.stock()
@@ -81,20 +83,20 @@ class SolikTests(unittest.IsolatedAsyncioTestCase):
             end = self.db.execute(
                 "SELECT until FROM sol_jobs WHERE state='active'"
             ).fetchone()[0]
-            self.assertAlmostEqual(end, time.time() + 86400, delta=2)
+            self.assertAlmostEqual(end, time.time() + 300, delta=2)
             with self.db:
                 self.db.execute(
-                    "UPDATE sol_jobs SET state='verify' WHERE state='active'"
+                    "UPDATE sol_jobs SET until=unixepoch()-1 WHERE state='active'"
                 )
-            display.side_effect = ValueError()
-            await club.return_one(bot, self.db)
+            display.reset_mock()
+            await club.expire_jobs(bot, self.db, 77)
+            display.assert_not_awaited()
             with self.assertRaises(ValueError):
                 club.lot(self.db, 23, 1)
-            with self.db:
-                self.db.execute("UPDATE sol_returns SET retry=0")
-            display.side_effect = None
-            await club.return_one(bot, self.db)
-            display.assert_awaited_with(self.db, "A" * 48, 77, "MoodPack-1")
+            job = self.db.execute(
+                "SELECT id FROM sol_jobs WHERE state='verify'"
+            ).fetchone()[0]
+            club.finish(self.db, job, "free")
             self.assertIn("Mood Pack", club.lot(self.db, 23, 1)[0])
 
     async def test_market_key(self):
@@ -141,3 +143,60 @@ class SolikTests(unittest.IsolatedAsyncioTestCase):
         other.assert_not_awaited()
         self.assertEqual(msg.delete.await_count, 2)
         self.assertNotIn(msg.text, str(msg.answer.await_args_list))
+
+    async def test_credit_once(self):
+        import admin
+
+        net = NS(db=self.db)
+        msg = NS(
+            chat=NS(id=77, type="private"),
+            from_user=NS(id=77),
+            photo=None,
+            edit_text=AsyncMock(),
+            answer=AsyncMock(return_value=NS(message_id=7)),
+        )
+        await admin.ask(msg, 77, self.db, "credit")
+        msg.text = "23 500"
+        msg.reply_to_message = NS(message_id=7)
+        await admin.receive(msg, 77, net)
+        ref = self.db.execute("SELECT id FROM admin_inputs WHERE prompt=7").fetchone()[
+            0
+        ]
+        call = NS(
+            message=msg,
+            from_user=NS(id=23),
+            data=f"adm:apply:{ref}",
+            answer=AsyncMock(),
+        )
+        await admin.navigate(call, net, 77, None, "bot")
+        self.assertEqual(club.balance(self.db, 23), 9000)
+        call.from_user = msg.from_user
+        for _ in range(2):
+            await admin.navigate(call, net, 77, None, "bot")
+        self.assertEqual(club.balance(self.db, 23), 9500)
+
+    async def test_fragment_gift(self):
+        import fragment_link
+
+        self.stock()
+        job = club.book(self.db, 23, 1, "rent", 2000)
+        bot = AsyncMock()
+        bot.get_user_gifts.return_value = NS(gifts=[], next_offset=None)
+        with self.assertRaises(ValueError):
+            await fragment_link.verify(self.db, bot, 23, job)
+        bot.get_user_gifts.return_value = NS(
+            gifts=[NS(gift=NS(name="MoodPack-1"))], next_offset=None
+        )
+        with patch("leased.sync", AsyncMock()):
+            with self.db:
+                self.db.execute(
+                    "INSERT INTO fragment_checks VALUES(?,0,unixepoch()+300)", (job,)
+                )
+            await fragment_link.check_pending(self.db, bot, 77)
+            await fragment_link.check_pending(self.db, bot, 77)
+            bot.send_message.assert_awaited_once()
+        self.assertAlmostEqual(
+            self.db.execute("SELECT until FROM sol_jobs").fetchone()[0],
+            time.time() + 300,
+            delta=2,
+        )

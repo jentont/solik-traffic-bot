@@ -1,4 +1,4 @@
-"""Solik reward inventory. Only confirmed handovers start the 24h timer."""
+"""Solik reward inventory. Only confirmed handovers start the rental timer."""
 
 import asyncio, os, re, secrets, time
 from datetime import datetime
@@ -7,7 +7,7 @@ import availability
 import leased, market_vault, stock, fragment_link
 from aiogram.types import ForceReply
 from cards import show_card
-from rentals import key, market, normalize, rental, CATEGORIES, DAY
+from rentals import key, market, normalize, rental, CATEGORIES
 from aiogram import Router, F
 from aiogram.filters import Command
 from aiogram.types import InlineKeyboardMarkup, LabeledPrice
@@ -62,20 +62,15 @@ def register(db, u):
         db.execute("INSERT OR IGNORE INTO sol_people(uid) VALUES(?)", (u,))
 
 
-def book(db, u, item, kind, amount, *, return_owner=None):
+def book(db, u, item, kind, amount):
     with db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute(
             "SELECT sale,slug FROM sol_pool WHERE id=?", (item,)
         ).fetchone()
         source = leased.lease(db, item)
-        handle = bool(row and row[1].startswith("@"))
-        if source and (
-            kind != "rent"
-            or not leased.eligible(source)
-            or (not handle and not return_owner)
-        ):
-            raise ValueError("Лот недоступен на полные сутки или профиль не привязан.")
+        if source and (kind != "rent" or not leased.eligible(source)):
+            raise ValueError("Недостаточно времени для аренды.")
         rate = pricing.rate(db,item)
         if (
             not row
@@ -98,11 +93,6 @@ def book(db, u, item, kind, amount, *, return_owner=None):
             "INSERT INTO sol_points(ref,uid,delta) VALUES(?,?,?)",
             (f"hold:{cur.lastrowid}", u, -amount),
         )
-        if source and not handle:
-            db.execute(
-                "INSERT INTO sol_returns(job,owner) VALUES(?,?)",
-                (cur.lastrowid, return_owner),
-            )
         return cur.lastrowid
 
 
@@ -132,7 +122,7 @@ def finish(db, job, action):
             raise ValueError("Проверь статус заявки.")
         db.execute(
             "UPDATE sol_jobs SET state=?,until=? WHERE id=?",
-            (status, int(time.time()) + DAY if status == "active" else None, job),
+            (status, int(time.time()) + leased.TERM if status == "active" else None, job),
         )
         if status in ("ended", "cancelled"):
             db.execute(
@@ -215,10 +205,10 @@ def catalog(db, u, offset=0):
         free += not state
     text = (
         f"<b>Бесплатные NFT</b>\nТвой баланс · {points(balance(db, u))} S\n"
-        "Цена за сутки указана у каждого лота\n\n"
+        "Цена за 5 минут указана у каждого лота\n\n"
     )
     if free:
-        text += f"<b>Свободно · {free}</b>\n<blockquote>Выбери подарок и подтверди профиль. Через сутки подарок вернётся в каталог.</blockquote>"
+        text += f"<b>Свободно · {free}</b>\n<blockquote>Выбери подарок и подтверди профиль. После аренды лот закрывается до проверки.</blockquote>"
     elif groups:
         text += "Все подарки заняты."
     else:
@@ -275,7 +265,7 @@ def gifts(db, u, mode, term="", offset=0):
         label = f"Поиск · {term}"
     text = f"<b>{label}</b>\nТвой баланс: {points(balance(db, u))} S\n"
     text += (
-        f"Аренда @имени на 24 часа · {points(pricing.config(db)['name'])} S" if mode=="handles" else "Цена за 24 часа указана на кнопке"
+        f"Аренда @имени на 5 минут · {points(pricing.config(db)['name'])} S" if mode=="handles" else "Цена за 5 минут указана на кнопке"
     )
     rows = []
     for i, slug, sale, state, end in items[offset : offset + 6]:
@@ -297,7 +287,7 @@ def gifts(db, u, mode, term="", offset=0):
                 ]
             )
     if mode=="handles":
-        text+="\nПодключи Fragment, назначь @имя и подтверди назначение. С этого момента идут сутки. Снятие имени проверяет владелец."
+        text+="\nПодключи Fragment, назначь @имя и подтверди назначение. С этого момента идут 5 минут. Снятие имени проверяет владелец."
         if not any(not r[3] for r in items):
             rows.append([key("Сообщить, когда освободится","watch:1")])
     if not items and mode == "handles":
@@ -330,21 +320,15 @@ def lot(db, u, item, source="group", *, owner=None):
     rate=pricing.rate(db,item)
     if leased.lease(db, item):
         handle = slug.startswith("@")
-        if not handle and owner == u:
-            return (
-                f'<b>{title(slug)}</b> · <a href="https://t.me/nft/{slug}">Посмотреть подарок</a>\n\n'
-                "Это профиль возврата. Сюда бот возвращает подарок через 24 часа. "
-                "Чтобы проверить выдачу, открой бота с другого Telegram-аккаунта. S не списаны.",
-                [[key("К списку", f"group:{item}")]],
-            )
         details = (
-            "Подключи Fragment, назначь имя своему профилю и нажми «Проверить назначение». После проверки начнутся сутки. Снятие имени проверяет владелец."
+            "Подключи Fragment, назначь имя своему профилю и нажми «Проверить назначение». После проверки начнутся 5 минут. Снятие имени проверяет владелец."
             if handle
-            else f'<a href="https://t.me/nft/{slug}">Посмотреть подарок</a>\n\n1. Один раз подтверди привязку Telegram к сервису аренды.\n2. Нажми «Арендовать». Если профиль уже подключён, начни с этого шага.\n\nПодарок появится в профиле на 24 часа. Потом он вернётся в каталог автоматически.'
+            else f'<a href="https://t.me/nft/{slug}">Посмотреть подарок</a>\n\nПодключи Telegram и нажми «Арендовать» или выбери Connect TON для настройки через Fragment.\n\nПосле окончания владелец проверит снятие показа.'
         )
-        rows = [] if handle else [[key("Подключить Telegram", f"link:{item}")]]
+        rows = [] if handle else [[key("Подключить Telegram", f"link:{item}")],
+                                  [key("Через Fragment · Connect TON", f"fragment:{item}:{leased.TERM}")]]
         rows.append(
-            [gift_button(db,item,key(f"Арендовать · {points(rate)} S / 24 ч", f"fragment:{item}" if handle else f"rent:{item}:{rate}", True))]
+            [gift_button(db,item,key(f"Арендовать · {points(rate)} S / 5 мин", f"fragment:{item}:{leased.TERM}" if handle else f"rent:{item}:{rate}:{leased.TERM}", True))]
         )
         rows.append(
             [
@@ -353,7 +337,7 @@ def lot(db, u, item, source="group", *, owner=None):
             ]
         )
         return (
-            f"<b>{title(slug)}</b>\nТвой баланс: {points(balance(db, u))} S\nЦена: {points(rate)} S / 24 ч\n\n" + details,
+            f"<b>{title(slug)}</b>\nТвой баланс: {points(balance(db, u))} S\nЦена: {points(rate)} S / 5 мин\n\n" + details,
             rows,
         )
     text = (
@@ -361,7 +345,7 @@ def lot(db, u, item, source="group", *, owner=None):
         "Срок аренды начнётся после ручной выдачи. До этого S в резерве. При отказе они вернутся на баланс."
     )
     rows = [[premium_button(text="Посмотреть NFT", url="https://t.me/nft/" + slug)]]
-    rows.append([key(f"Арендовать · {points(rate)} S / 24 ч", f"rent:{item}:{rate}", True)])
+    rows.append([key(f"Арендовать · {points(rate)} S / 5 мин", f"rent:{item}:{rate}:{leased.TERM}", True)])
     rows.append(
         [
             key("К коллекции", f"group:{item}"),
@@ -417,12 +401,6 @@ async def commands(message, command, net, manager, username, bot):
                     raise ValueError("Уже отправлено.")
             return await message.answer(f"Видео №{cur.lastrowid} на проверке.")
         if cmd == "nftunlink":
-            if db.execute(
-                """SELECT 1 FROM sol_returns r JOIN sol_jobs j ON j.id=r.job
-                    WHERE r.owner=? AND j.state IN ('pending','active','verify')""",
-                (u,),
-            ).fetchone():
-                raise ValueError("Сначала заверши возвраты подарков.")
             await leased.api("tg/disconnect/", leased.customer(u), db=db)
             return await message.answer(
                 "Привязка к сервису аренды отключена. Срок текущей аренды не изменился."
@@ -444,7 +422,6 @@ async def commands(message, command, net, manager, username, bot):
             text += f"Твой баланс · {points(balance(db,u))} S · операций {entries}\n\n"
             rows = [[premium_button(text="Подключения",callback_data="menu:connections")]]
             if n:
-                rows.insert(0,[key("Подключить профиль возврата","link:0")])
                 rows.insert(1,[stock.button("Открыть все подходящие подарки",":open")])
             return await message.answer((text+leased.report(db))[:4050],reply_markup=with_home(rows))
         if cmd == "nftopen" and args.lower()=="all":
@@ -458,18 +435,10 @@ async def commands(message, command, net, manager, username, bot):
                     reply_markup=with_home(leased.publication_rows()),
                 )
             await leased.sync(db)
-            if any(
-                db.execute(
-                    "SELECT 1 FROM sol_pool WHERE id=? AND slug NOT LIKE '@%'", (i,)
-                ).fetchone()
-                for i in ids
-            ):
-                await leased.require_account(db, u)
             leased.enable(db, ids)
             return await message.answer("Лоты открыты для аренды за S.")
         if cmd == "nftreturn":
-            text, rows = await leased.connect(db, u, 0)
-            return await message.answer(text, reply_markup=with_home(rows))
+            return await message.answer("Профиль возврата не используется. После окончания проверь в Fragment «Не отображается в Telegram», затем /nftadmin.")
         if cmd == "nftadmin":
             lines = [
                 f"Premium · сверить {ref} · {u}"
@@ -529,8 +498,6 @@ async def commands(message, command, net, manager, username, bot):
             award(db, i, n)
         elif cmd == "nftjob":
             i, a = args.split()
-            if int(i) in _returning:
-                raise ValueError("Дождись завершения автоматического возврата.")
             if (
                 a == "issued"
                 and db.execute(
@@ -596,14 +563,14 @@ async def cancel_search(message):
 
 def free_menu(mode=""):
     if not mode:
-        return rich("nft","💎")+" <b>Бесплатные NFT</b>\n<blockquote>Что хочешь взять на сутки?</blockquote>", [[key("NFT","choose:list"),key("NFT USERNAME","choose:handles")]]
+        return rich("nft","💎")+" <b>Бесплатные NFT</b>\n<blockquote>Что хочешь взять на 5 минут?</blockquote>", [[key("NFT","choose:list"),key("NFT USERNAME","choose:handles")]]
     import rent_app,mirrors
     from aiogram.types import InlineKeyboardButton,WebAppInfo
     rows=[]
     if rent_app.origin().startswith("https://"):
         rows.append([InlineKeyboardButton(text="Открыть в мини-апп",web_app=WebAppInfo(url=rent_app.origin()+"/free/?kind="+mode+"&bot="+str(mirrors.current.get() or "")))])
     rows.extend([[key("Выбрать здесь",mode)],[key("Назад","free")]])
-    return (rich("handle","📧")+" <b>Юзернеймы · 24 часа</b>" if mode=="handles" else rich("gift","🎁")+" <b>Подарки · 24 часа</b>"),rows
+    return (rich("handle","📧")+" <b>Юзернеймы · 5 минут</b>" if mode=="handles" else rich("gift","🎁")+" <b>Подарки · 5 минут</b>"),rows
 
 def search_reply(message):
     entry = _searches.get(message.from_user.id)
@@ -656,6 +623,8 @@ async def click(call, net, bot, username, manager):
         a, v = "free", []
     rows = []
     try:
+        if a in ("fragment", "rent") and (len(v) != (2 if a=="fragment" else 3) or v[-1] != str(leased.TERM)):
+            raise ValueError("Срок аренды изменился. Открой карточку заново.")
         if a == "watch":
             with db:
                 db.execute(
@@ -717,7 +686,7 @@ async def click(call, net, bot, username, manager):
                 "SELECT j.id,slug,kind,state,until FROM sol_jobs j JOIN sol_pool p ON p.id=item WHERE uid=? ORDER BY j.id DESC LIMIT 10",
                 (u,),
             ):
-                if state=="pending" and s.startswith("@"):
+                if state=="pending" and (s.startswith("@") or db.execute("SELECT 1 FROM fragment_checks WHERE job=?", (i,)).fetchone()):
                     rows.append([key(f"Проверить {s}",f"assigned:{i}")])
                 text += f"\n№{i} · {s} · {states[state]}" + (
                     " до " + stamp(end) if end else ""
@@ -737,8 +706,8 @@ async def click(call, net, bot, username, manager):
             ]
         elif a in ("link", "linked"):
             item = int(v[0])
-            if not item and u != manager:
-                raise ValueError("Нет доступа.")
+            if not item:
+                raise ValueError("Профиль возврата больше не используется.")
             if item:
                 if (
                     not leased.eligible(leased.lease(db, item))
@@ -862,7 +831,7 @@ async def paid(message, net, bot, manager):
 async def notify(bot, uid, text):
     try:
         await bot.send_message(uid, text)
-    except TelegramAPIError:
+    except (TelegramAPIError, TimeoutError):
         pass
 
 
@@ -893,14 +862,8 @@ async def reserve_lease(db, bot, owner, uid, item, kind, cost):
     slug = db.execute("SELECT slug FROM sol_pool WHERE id=?", (item,)).fetchone()[0]
     if slug.startswith("@"):
         raise ValueError("Открой карточку и подключи Fragment.")
-    if uid == owner:
-        raise ValueError("Это профиль возврата. Для аренды открой бота с другого Telegram-аккаунта. S не списаны.")
     await leased.require_account(db, uid)
-    try:
-        await leased.require_account(db, owner)
-    except ValueError:
-        raise ValueError("Профиль возврата не готов. S не списаны.") from None
-    job = book(db, uid, item, kind, cost, return_owner=owner)
+    job = book(db, uid, item, kind, cost)
     try:
         await leased.display(db, leased.lease(db, item)[0], uid, slug)
     except leased.Refusal:
@@ -920,33 +883,22 @@ async def reserve_lease(db, bot, owner, uid, item, kind, cost):
             f"Проверь срок и возврат {slug} · №{job} вручную через /nftadmin",
         )
         return f"Заявка №{job} на сверке. S в резерве."
-    return f"{title(slug)} в профиле на 24 часа. Срок указан в «Мои NFT»."
+    return f"{title(slug)} в профиле на 5 минут. Срок указан в «Мои NFT»."
 
 
-_returning = set()
-
-
-async def return_one(bot, db):
-    due = leased.returns_due(db)
-    if not due:
-        return
-    job, address, slug, owner = due
-    _returning.add(job)
+async def expire_jobs(bot, db, owner):
     with db:
-        db.execute("UPDATE sol_returns SET retry=unixepoch()+900 WHERE job=?", (job,))
-    try:
-        await leased.require_account(db, owner)
-        await leased.display(db, address, owner, slug)
-        uid, _ = finish(db, job, "free")
-        await notify(bot, uid, f"Подарок слетел · {title(slug)}. Сутки аренды закончились. Можно снова выбрать подарок в «Бесплатные NFT».")
-    except ValueError:
-        await notify(
-            bot,
-            owner,
-            f"Возврат {slug} не подтверждён. Лот №{job} закрыт до сверки. Проверь /nftreturn и /nftadmin.",
-        )
-    finally:
-        _returning.discard(job)
+        expired = db.execute(
+            "UPDATE sol_jobs SET state='verify' WHERE state='active' AND until<=unixepoch() RETURNING id,item,uid"
+        ).fetchall()
+    for job, item, uid in expired:
+        slug = db.execute("SELECT slug FROM sol_pool WHERE id=?", (item,)).fetchone()[0]
+        if owner:
+            step = "Проверь снятие имени." if slug.startswith("@") else (
+                "В Fragment выбери «Не отображается в Telegram» и сохрани."
+            )
+            await notify(bot, owner, f"Срок истёк · {slug} · №{job}\n{step}\nТолько после проверки — /nftjob {job} free")
+        await notify(bot, uid, f"Срок аренды {slug} закончился. Снятие проверяется.")
 
 
 async def worker(bot, db, owner=None):
@@ -961,11 +913,8 @@ async def worker(bot, db, owner=None):
                 await leased.sync(db)
             except ValueError:
                 refresh = time.monotonic() + 120
-        with db:
-            expired = db.execute(
-                "UPDATE sol_jobs SET state='verify' WHERE state='active' AND until<=unixepoch() RETURNING id"
-            ).fetchall()
-        await return_one(bot, db)
+        await expire_jobs(bot, db, owner)
+        await fragment_link.check_pending(db, bot, owner)
         with db:
             row = db.execute("""SELECT a.job,a.uid,p.id,slug FROM sol_alerts a
                 LEFT JOIN sol_jobs j ON j.id=a.job JOIN sol_pool p ON p.id=coalesce(j.item,-a.job)
@@ -978,22 +927,6 @@ async def worker(bot, db, owner=None):
                     "SELECT 1 FROM sol_jobs WHERE item=? AND state IN ('pending','active','verify','sold')",(row[2],)).fetchone():
                     db.execute("DELETE FROM sol_alerts WHERE job=?",(row[0],))
                     continue
-        expired = [
-            j
-            for j in expired
-            if not db.execute(
-                "SELECT 1 FROM sol_returns WHERE job=?", (j[0],)
-            ).fetchone()
-        ]
-        if owner and expired:
-            try:
-                await bot.send_message(
-                    owner,
-                    "Срок аренды истёк. Проверь отвязку в /nftadmin · заявки "
-                    + ", ".join(str(job[0]) for job in expired),
-                )
-            except TelegramAPIError:
-                pass
         if row:
             _, uid, i, slug = row
             if (source := leased.lease(db, i)) and not leased.eligible(source):
@@ -1004,7 +937,7 @@ async def worker(bot, db, owner=None):
             try:
                 await bot.send_message(
                     uid,
-                    f"Свободен · {title(slug)}\n{points(rate)} S за 24 часа",
+                    f"Свободен · {title(slug)}\n{points(rate)} S за 5 минут",
                     reply_markup=kb(
                         [
                             [gift_button(db,i,key("Арендовать", f"lot:{i}"))],
@@ -1014,4 +947,4 @@ async def worker(bot, db, owner=None):
                 )
             except TelegramAPIError:
                 pass
-        await asyncio.sleep(0.06 if row else 0.5 if leased.returns_due(db) else 5)
+        await asyncio.sleep(0.06 if row else 5)

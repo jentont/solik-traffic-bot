@@ -79,7 +79,7 @@ def set_price(db, raw: str):
 def screen(db):
     cfg = config(db)
     return (
-        f"<b>Аренда за сутки · S</b>\nДо {Decimal(cfg['threshold']) / NANO} TON · {cfg['low']}\nОт порога · {cfg['high']}\nБез оценки · {cfg['missing']}\nЮзернейм · {cfg['name']}\n\nИсключения\n"
+        f"<b>Аренда за 5 минут · S</b>\nДо {Decimal(cfg['threshold']) / NANO} TON · {cfg['low']}\nОт порога · {cfg['high']}\nБез оценки · {cfg['missing']}\nЮзернейм · {cfg['name']}\n\nИсключения\n"
         + "\n".join(f"{k} · {v}" for k, v in cfg.items() if ":" in k)
     )[:3800]
 

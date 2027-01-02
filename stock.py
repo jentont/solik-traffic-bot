@@ -120,7 +120,6 @@ async def panel(db, owner, page):
             rows.append([button("Открыть все подходящие подарки", ":open")])
     elif page == "stock:open":
         await leased.sync(db)
-        await leased.require_account(db, owner)
         ids = [
             i
             for (
@@ -142,7 +141,6 @@ async def panel(db, owner, page):
             raise ValueError("Подбор уже идёт. Дождись результата.")
         async with lock:
             marker = account(db)
-            await leased.require_account(db, owner)
             await leased.sync(db)
             offers, count = await scan(db, budget * 10**6)
             if marker != account(db):
@@ -205,7 +203,7 @@ async def panel(db, owner, page):
                 ]
             )
     else:
-        text += "\nВыбери бюджет на одну подборку до 4 подарков. На каждый закладываю 0,1 TON аванса и 0,005 на комиссию. Подпись только в кошельке.\n\nПосле проверки аренды подарок появится в «Бесплатные NFT». Профиль возврата подключается через /nftreturn."
+        text += "\nВыбери бюджет на одну подборку до 4 подарков. На каждый закладываю 0,1 TON аванса и 0,005 на комиссию. Подпись только в кошельке.\n\nПосле проверки аренды подарок появится в «Бесплатные NFT»."
         pending = db.execute(
             "SELECT COUNT(*) FROM sol_stock WHERE state='waiting' AND owner=? AND created>unixepoch()-3600",
             (owner,),
@@ -282,7 +280,6 @@ async def publish(db, owner):
     if not waiting:
         return []
     await leased.sync(db)
-    await leased.require_account(db, owner)
     opened = []
     with db:
         for ref, slug, addr, start, marker in waiting:
@@ -368,7 +365,7 @@ def launch(db, uid, page, message):
             await message.answer(
                 str(exc)
                 if isinstance(exc, leased.Refusal)
-                else "Проверь /nftreturn, подключение сервиса аренды и актуальность подборки. Повтори поиск."
+                else "Проверь подключение сервиса аренды и актуальность подборки. Повтори поиск."
             )
 
     if page.startswith("stock:scan:") and tasks:

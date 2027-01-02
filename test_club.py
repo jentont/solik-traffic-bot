@@ -49,7 +49,9 @@ class Tests(unittest.IsolatedAsyncioTestCase):
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
             if not step:
-                b.send_message.assert_not_called()
+                b.send_message.assert_awaited_once()
+                self.assertEqual(b.send_message.call_args.args[0],1)
+                b.send_message.reset_mock()
                 club.finish(d, i, "free")
         b.send_message.assert_awaited_once()
         self.assertEqual(b.send_message.call_args.args[0], 3)

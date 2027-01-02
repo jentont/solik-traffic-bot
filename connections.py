@@ -111,7 +111,7 @@ def screen(section, db, key):
         return (
             f"<b>Аренда NFT</b> · {market_vault.status(db)}\n\nДоступные аренды · {count}\n"
             "Здесь хранится только зашифрованный API-токен аренды. Значение нельзя посмотреть в панели.\n\n"
-            "Список лотов — /nftsync\nПрофиль возврата — /nftreturn",
+            "Список лотов — /nftsync",
             [
                 [
                     key("Добавить или заменить ключ", "marketkey").model_copy(

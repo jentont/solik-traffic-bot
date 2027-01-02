@@ -53,7 +53,7 @@ with sync_playwright() as p:
         page.locator("main button").click()
         page.click("#accept")
         page.get_by_text("OK", exact=True).wait_for()
-        assert orders[-1] == dict(id=2, expected=3000, auth="test", bot=None)
+        assert orders[-1] == dict(id=2, expected=3000, term=300, auth="test", bot=None)
         page.get_by_text("Мои NFT", exact=True).click()
         assert page.locator("main button").is_disabled()
         assert page.evaluate("document.documentElement.scrollWidth") <= width

@@ -5,7 +5,7 @@ load_dotenv(Path(__file__).with_name(".env"), encoding="utf-8-sig")
 import checkout
 import availability
 import sponsors, support
-from admin import sponsors as sponsor_admin
+from admin import database, sponsors as sponsor_admin
 import icons
 import market_vault
 import connections
@@ -452,6 +452,7 @@ async def helpdesk(
     return await support.respond(message,net.db,bot,ref,body)
 
 
+dp.include_router(database.router)
 dp.include_router(support.router)
 dp.include_router(sponsor_admin.router)
 dp.include_router(mirrors.router)
@@ -505,7 +506,9 @@ async def main():
             raise SystemExit("В демо TRAFFIC_GIFT_CAP должен быть равен 0")
         path = database_path(checkout.sandbox())
         print(f"База Солика · {path}", flush=True)
+        database.before_start(path)
         net = Network(path)
+        path.with_name(path.name+".initialized").touch()
         setup_team(net.db)
         if availability.FREE_ONLY and not checkout.sandbox():
             import solik_profile
@@ -535,6 +538,7 @@ async def main():
                 manager=manager_id(),
                 username=profile.username,
                 handle_as_tasks=False,
+                close_bot_session=False,
             )
         finally:
             mirror_worker.cancel()
@@ -564,7 +568,24 @@ async def main():
             if hasattr(net,"rentdb"):
                 net.rentdb.close()
             net.db.close()
+        if hasattr(net,"restore_payload"):
+            from contextlib import closing
+            import sqlite3
+            try:
+                with closing(sqlite3.connect(path)) as db:
+                    database.replace(db,bot.id,net.restore_payload)
+                result = "База восстановлена. После перезапуска проверь /admin и активные аренды."
+            except Exception as exc:
+                print("Restore failed", type(exc).__name__, flush=True)
+                result = "Восстановление не завершено. Проверь базу и копию для отката."
+            try:
+                await bot.send_message(manager_id(), result)
+            except (TelegramAPIError,TimeoutError):
+                pass
+            return True
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    if asyncio.run(main()):
+        import sys
+        os.execv(sys.executable, [sys.executable, *sys.argv])
