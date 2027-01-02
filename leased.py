@@ -21,6 +21,8 @@ _next_connect = 0
 
 def setup(db):
     db.executescript("""
+    CREATE TABLE IF NOT EXISTS sol_publish_queue(item INTEGER PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS sol_catalog_seeds(slug TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS sol_paid_nft(address TEXT PRIMARY KEY,until INTEGER);
     CREATE TABLE IF NOT EXISTS sol_leases(
       item INTEGER PRIMARY KEY, address TEXT UNIQUE NOT NULL, expires INTEGER NOT NULL,
@@ -168,6 +170,18 @@ def apply_snapshot(db, records):
                 available=excluded.available,checked=excluded.checked""",
                 (item, address, expires, int(safe and expires > now), now),
             )
+
+
+        for (item,) in db.execute("SELECT item FROM sol_publish_queue").fetchall():
+            publish_ready(db, item)
+
+
+def publish_ready(db, item):
+    if not eligible(lease(db, item)):
+        return False
+    db.execute("UPDATE sol_pool SET sale=0 WHERE id=?", (item,))
+    db.execute("DELETE FROM sol_publish_queue WHERE item=?", (item,))
+    return True
 
 
 def lease(db, item):

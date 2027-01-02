@@ -239,6 +239,47 @@ def title(slug):
     return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name) + " #" + number
 
 
+def manage_listing(db, args, *, add, seed=False):
+    ref, *rest = args.split(maxsplit=1) or [""]
+    match = re.fullmatch(r"(?:(?:https?://)?t\.me/nft/)?([a-z]{2,45}-[1-9][0-9]{0,10})/?", ref, re.I | re.ASCII)
+    by_id = not add and re.fullmatch("[1-9][0-9]{0,17}", ref)
+    if not match and not by_id:
+        raise ValueError("Укажи ссылку вида https://t.me/nft/ResistanceDog-14214 или ResistanceDog-14214.")
+    price = None
+    if rest or not add:
+        value = rest[0].strip().lower() if rest else ""
+        if not re.fullmatch(r"(?:[0-9]{1,9}|[0-9]{1,3}(?:\s[0-9]{3}){1,2})[кk]?", value):
+            raise ValueError("Укажи цену в S, например 35000 или 35к.")
+        price = int(re.sub(r"\s", "", value.rstrip("кk"))) * (1000 if value.endswith(("к", "k")) else 1)
+        if not 1 <= price <= 999999999:
+            raise ValueError("Цена должна быть от 1 до 999 999 999 S.")
+    with db:
+        if add:
+            slug = match[1]
+            if seed and not db.execute("INSERT OR IGNORE INTO sol_catalog_seeds VALUES(?)", (slug,)).rowcount:
+                return
+            db.execute("INSERT OR IGNORE INTO sol_pool(slug,sale) VALUES(?,-1)", (slug,))
+        if by_id:
+            row = db.execute("SELECT id,slug,sale FROM sol_pool WHERE id=? AND slug NOT LIKE '@%'", (int(ref),)).fetchone()
+        else:
+            row = db.execute("SELECT id,slug,sale FROM sol_pool WHERE slug=?", (match[1],)).fetchone()
+        if not row:
+            raise ValueError("Лот не найден. Сначала добавь NFT.")
+        item, slug, sale = row
+        if price is not None:
+            db.execute("INSERT OR REPLACE INTO tariffs(code,value) VALUES(?,?)", ("n:" + slug.lower(), price))
+        if add and not leased.publish_ready(db, item):
+            db.execute("INSERT OR IGNORE INTO sol_publish_queue VALUES(?)", (item,))
+        status = "Цена обновлена."
+        if add:
+            status = "В каталоге." if leased.eligible(leased.lease(db, item)) else "Ожидает доступности на сутки. Обнови /nftsync."
+        return f"Лот №{item} · {slug} · {points(pricing.rate(db, item))} S за сутки. {status}"
+
+
+def seed_catalog(db):
+    manage_listing(db, "ResistanceDog-14214 35000", add=True, seed=True)
+
+
 def inventory(db):
     return db.execute("""
         SELECT p.id,slug,sale,state,until FROM sol_pool p
@@ -407,6 +448,7 @@ def lot(db, u, item, source="group", *, owner=None):
         "nftreturn",
         "nftunlink",
         "nftadd",
+        "nftprice",
         "nftjob",
         "tiktok",
         "videoaward",
@@ -490,7 +532,8 @@ async def commands(message, command, net, manager, username, bot):
             ]
             lines += [
                 "/nftsync · мои аренды",
-                "/nftadd PlushPepe-123",
+                "/nftadd PlushPepe-123 35000",
+                "/nftprice ID 35000",
                 "/nftremove ID · убрать свободный лот",
                 "/nftjob номер issued после выдачи, cancel для возврата S, free после проверки отвязки",
                 "/videoaward номер сумма · 0 отказ",
@@ -519,22 +562,13 @@ async def commands(message, command, net, manager, username, bot):
                     (int(args),),
                 ).rowcount:
                     raise ValueError("Лот занят или отсутствует.")
-        elif cmd == "nftadd":
-            slug = args
-            if db.execute(
-                "SELECT 1 FROM sol_pool p JOIN sol_leases l ON l.item=p.id WHERE p.slug=?",
-                (slug,),
-            ).fetchone():
-                raise ValueError("Для арендованных NFT используй /nftopen.")
-            if (
-                not re.fullmatch("[A-Za-z]{2,45}-[1-9][0-9]{0,10}", slug)
-            ):
-                raise ValueError("Проверь название подарка.")
-            with db:
-                db.execute(
-                    "INSERT INTO sol_pool(slug,sale) VALUES(?,?) ON CONFLICT(slug) DO UPDATE SET sale=excluded.sale",
-                    (slug, 0),
-                )
+                db.execute("DELETE FROM sol_publish_queue WHERE item=?", (int(args),))
+        elif cmd in ("nftadd", "nftprice"):
+            try:
+                result = manage_listing(db, args, add=cmd == "nftadd")
+            except ValueError as exc:
+                result = str(exc)
+            return await message.answer(result)
         elif cmd == "videoaward":
             i, n = map(int, args.split())
             award(db, i, n)

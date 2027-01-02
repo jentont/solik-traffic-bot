@@ -544,6 +544,7 @@ async def main():
         print(f"База Солика · {path}", flush=True)
         database.before_start(path)
         net = Network(path)
+        club.seed_catalog(net.db)
         path.with_name(path.name+".initialized").touch()
         setup_team(net.db)
         if availability.FREE_ONLY and not checkout.sandbox():

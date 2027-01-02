@@ -70,7 +70,8 @@ async def start(message, manager):
 examples = {
     "credit": "Введи Telegram ID и сумму S через пробел. Например, 123456789 500.",
     "tariff": "Введи параметр и значение. low 2000 · high 3000 · threshold 10 · missing 3000. Коллекция c:PlushPepe 50000, модель m:PlushPepe:Rare 60000. Экземпляр n:SwissWatch-21652 10000. Цена 0 убирает исключение.",
-    "nftadd": "Название и номер подарка · PlushPepe-123",
+    "nftadd": "Ссылка на NFT и цена за сутки в S · https://t.me/nft/ResistanceDog-14214 35000. Без цены действует текущий тариф.",
+    "nftprice": "Ссылка или ID лота и новая цена за сутки в S · 12 35000",
     "nftremove": "Номер лота · 12",
     "nftopen": "Номера лотов · 2 3 или all",
     "nftjob": "Номер и действие · 14 issued (выдан), 14 cancel (вернуть S) или 14 free (отвязка проверена)",
@@ -219,7 +220,10 @@ async def navigate(call, net, manager, bot, username):
                     key("Подбор лотов", "menu:stock"),
                 ],
                 [
-                    key("Добавить", "adm:nftadd"),
+                    key("Добавить NFT", "adm:nftadd"),
+                    key("Изменить цену", "adm:nftprice"),
+                ],
+                [
                     key("Скрыть", "adm:nftremove"),
                     key("Открыть", "adm:nftopen"),
                 ],
