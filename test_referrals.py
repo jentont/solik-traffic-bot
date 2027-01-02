@@ -97,7 +97,7 @@ class Referrals(unittest.IsolatedAsyncioTestCase):
         self.assertIn("tg-emoji",bot.send_photo.await_args.kwargs["caption"])
         self.assertEqual(bot.send_photo.await_args.args[1],"file")
 
-    async def test_pending_referral_after_join_request(self):
+    async def test_confirmed_request_counts_before_approval(self):
         import sponsors
         with self.db:
             self.db.execute("""INSERT INTO campaigns(channel,title,url,goal,requests)
@@ -111,7 +111,8 @@ class Referrals(unittest.IsolatedAsyncioTestCase):
             with self.db:
                 self.db.execute("INSERT INTO sponsor_requests VALUES(1,22)")
             await self.dispatch("sp:check")
-            self.assertEqual(club.balance(self.db,11),0)
+            self.assertEqual(club.balance(self.db,11),2000)
+            self.assertEqual(club.balance(self.db,22),500)
             self.assertIn((id(self.db),22),sponsors.recent)
             api.return_value = NS(status="member")
             await self.dispatch("menu:home")
@@ -130,7 +131,7 @@ class Referrals(unittest.IsolatedAsyncioTestCase):
         self.pending()
         with self.db:
             self.db.execute("DELETE FROM friend_review")
-            self.db.execute("INSERT INTO sponsor_requests VALUES(1,22)")
+            self.db.execute("UPDATE campaigns SET requests=0")
         referrals.setup(self.db)
         self.assertIn("22 ·", referrals.report(self.db,11))
         with patch.object(Bot,"__call__",AsyncMock(return_value=NS(photo=[]))), patch.object(Bot,"get_chat_member",AsyncMock()) as api, patch.object(referrals,"photo",AsyncMock()) as notify:
@@ -221,9 +222,67 @@ class Referrals(unittest.IsolatedAsyncioTestCase):
             api.return_value=NS(status="left")
             await self.dispatch("sp:check")
             self.assertFalse(sponsors.active(self.db))
-            self.assertEqual(club.balance(self.db,11),0)
-            self.assertEqual(referrals.review_channels(self.db,22),{-1001})
+            self.assertEqual(club.balance(self.db,11),2000)
+            self.assertEqual([r["channel"] for r in referrals.review_campaigns(self.db,22)],[-1001])
             api.return_value=NS(status="member")
             await referrals.recheck(self.db,self.bot,22,1)
             self.assertEqual(club.balance(self.db,11),2000)
             notify.assert_awaited_once()
+
+    async def test_three_waiting_requests_after_upgrade(self):
+        import sponsors
+        self.pending()
+        for uid in (23,24):
+            referrals.attribute(self.db,uid,self.token,self.bot.id)
+            with self.db:
+                self.db.execute("INSERT INTO gate(uid,passed) VALUES(?,1)",(uid,))
+        for uid in (22,23,24):
+            sponsors.record_request(self.db,NS(from_user=NS(id=uid,is_bot=False),
+                chat=NS(id=-1001),invite_link=NS(invite_link="https://t.me/+example")))
+        with self.db:
+            self.db.execute("UPDATE friend_review SET due=unixepoch()+21600,reason='ожидает вступления'")
+        referrals.setup(self.db)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM friend_review WHERE due=0").fetchone()[0],3)
+        with patch.object(Bot,"get_chat_member",AsyncMock()) as api, patch.object(referrals,"photo",AsyncMock()) as notify:
+            for uid in (22,23,24,22,23,24):
+                await referrals.recheck(self.db,self.bot,uid,1)
+            api.assert_not_awaited()
+            self.assertEqual(tuple(referrals.stats(self.db,11)),(3,3,6000))
+            self.assertEqual(club.balance(self.db,11),6000)
+            self.assertEqual(notify.await_count,3)
+
+    async def test_request_mixed_and_wrong_link(self):
+        import sponsors
+        self.pending()
+        with self.db:
+            self.db.execute("""INSERT INTO campaigns(channel,title,url,goal,requests)
+                VALUES(-1002,'News','https://t.me/news',100,0)""")
+        event=NS(from_user=NS(id=22,is_bot=False),chat=NS(id=-1001),
+                 invite_link=NS(invite_link="https://t.me/+other"))
+        with patch.object(Bot,"get_chat_member",AsyncMock(return_value=NS(status="left"))) as api, patch.object(referrals,"photo",AsyncMock()) as notify:
+            sponsors.record_request(self.db,event)
+            await referrals.recheck(self.db,self.bot,22,1)
+            self.assertIn("нет заявки по ссылке · Group",referrals.report(self.db,11))
+            self.assertEqual(club.balance(self.db,11),0)
+            event.invite_link.invite_link="https://t.me/+example"
+            sponsors.record_request(self.db,event)
+            await referrals.recheck(self.db,self.bot,22,1)
+            self.assertIn("ожидает вступления · News",referrals.report(self.db,11))
+            self.assertEqual(club.balance(self.db,11),0)
+            api.return_value=NS(status="member")
+            await referrals.recheck(self.db,self.bot,22,1)
+            self.assertEqual(club.balance(self.db,11),2000)
+            notify.assert_awaited_once()
+
+    async def test_previous_campaign_request_cannot_qualify_new_campaign(self):
+        self.pending()
+        with self.db:
+            self.db.execute("INSERT INTO sponsor_requests VALUES(1,22)")
+            self.db.execute("UPDATE campaigns SET goal=1,used=1,active=0")
+            self.db.execute("INSERT INTO sponsor_hits(channel,uid,campaign,joined) VALUES(-1001,22,1,0)")
+            self.db.execute("""INSERT INTO campaigns(channel,title,url,goal,requests)
+                VALUES(-1001,'New','https://t.me/+new',100,1)""")
+        with patch.object(Bot,"get_chat_member",AsyncMock(return_value=NS(status="left"))):
+            await referrals.recheck(self.db,self.bot,22,1)
+            self.assertIn("нет заявки по ссылке · New",referrals.report(self.db,11))
+            self.assertEqual(club.balance(self.db,11),0)

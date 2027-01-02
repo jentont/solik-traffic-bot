@@ -37,10 +37,22 @@ def record_request(db, event):
     if not invite or event.from_user.is_bot:
         return
     with db:
-        db.execute(
+        saved = db.execute(
             """INSERT OR IGNORE INTO sponsor_requests SELECT id,? FROM campaigns WHERE active AND requests AND channel=? AND url=?""",
             (event.from_user.id, event.chat.id, invite.invite_link),
-        )
+        ).rowcount
+    if saved:
+        import referrals
+        referrals.enqueue(db,event.from_user.id)
+
+
+def valid_request(db, campaign, uid):
+    """Only Telegram join requests recorded for this exact campaign count."""
+    return bool(campaign["requests"] and db.execute("""
+        SELECT 1 FROM sponsor_requests r WHERE r.campaign=? AND r.uid=?
+        AND NOT EXISTS (SELECT 1 FROM sponsor_hits h
+            WHERE h.channel=? AND h.uid=r.uid AND h.joined=1)
+        """,(campaign["id"],uid,campaign["channel"])).fetchone())
 
 
 def membership(db, channel, uid, joined):
@@ -120,13 +132,7 @@ async def check(db, bot, uid, award=False, *, cached=False, verified=None):
                 continue
             if joined and verified is not None:
                 verified.add(c["id"])
-            request = (
-                c["requests"]
-                and db.execute(
-                    "SELECT 1 FROM sponsor_requests WHERE campaign=? AND uid=?",
-                    (c["id"], uid),
-                ).fetchone()
-            )
+            request = valid_request(db,c,uid)
             hit = db.execute(
                 "SELECT joined FROM sponsor_hits WHERE channel=? AND uid=?",
                 (c["channel"], uid),
@@ -142,7 +148,7 @@ async def check(db, bot, uid, award=False, *, cached=False, verified=None):
             ).fetchone()[0]
             if c["requests"] and not request and not hit and not already:
                 continue
-            if not joined and not (request and (not hit or not hit[0])):
+            if not joined and not request:
                 continue
             if award:
                 total += credit(db, c, uid, joined, not already)
@@ -167,7 +173,7 @@ def card(channels, bonus=0, failed=False, *, preview=False):
         text += "<blockquote>Подпишись на каналы, вступи в группы и нажми «Проверить». За каждое задание — 500 S один раз.</blockquote>"
         if any(c["requests"] for c in channels):
             text += (
-                "\nДля задания «Заявка» достаточно отправить заявку. Бонус за друга начисляется после вступления."
+                "\nДля задания «Заявка» достаточно отправить заявку. Подтверждённая ботом заявка учитывается и для бонуса за друга."
             )
         if len(channels) > 10:
             text += (
@@ -233,7 +239,7 @@ async def guard(handler, event, data):
                 "INSERT OR REPLACE INTO sponsor_start VALUES(?,?,?)",
                 (uid, client.id, text.partition(" ")[2][:64]),
             )
-    required = {c["id"]:c["channel"] for c in active(db)}
+    initial = active(db)
     pending_friend = db.execute("SELECT 1 FROM friends WHERE uid=? AND confirmed IS NULL", (uid,)).fetchone()
     verified = set()
     missing, bonus, failed = await check(
@@ -249,10 +255,13 @@ async def guard(handler, event, data):
     if pending_friend and cmd == "/start":
         import referrals
         referrals.enqueue(db,uid)
-    # A referral requires membership, not collection of the separate 500 S bonus.
-    if pending_friend and required and not failed and required.keys() <= verified and uid != owner:
+    # Apply the same campaign-specific request rule as the background reviewer.
+    if pending_friend and initial and uid != owner:
         import referrals
-        if referrals.review_channels(db,uid) <= set(required.values()):
+        current = referrals.review_campaigns(db,uid)
+        targets = {c["id"]:c for c in current}
+        targets.update({c["id"]:c for c in initial})
+        if all(c["id"] in verified or valid_request(db,c,uid) for c in targets.values()):
             await referrals.qualify(db, data.get("sponsor_bot") or client, user, owner)
     if missing or action == "sp:list":
         if cb and not explicit:

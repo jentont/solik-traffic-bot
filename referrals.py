@@ -36,6 +36,8 @@ def setup(db):
         reason TEXT NOT NULL DEFAULT 'в очереди');
     CREATE INDEX IF NOT EXISTS review_due ON friend_review(due,uid);
     INSERT OR IGNORE INTO friend_review(uid) SELECT uid FROM friends WHERE confirmed IS NULL;
+    UPDATE friend_review SET due=0,reason='в очереди'
+        WHERE reason='ожидает вступления';
     CREATE INDEX IF NOT EXISTS friend_list ON friends(inviter,created);
     CREATE INDEX IF NOT EXISTS friend_dates ON friends(created);
     CREATE TABLE IF NOT EXISTS friend_photos(
@@ -140,7 +142,7 @@ async def qualify(db, main, user, owner):
     count = stats(db, inviter)[1]
     text = (
         f"{rich('friends','👥')} <b>Новый реферал!</b>\n\n"
-        f"{escape(user.full_name[:80])} подписался на всех спонсоров.\n"
+        f"{escape(user.full_name[:80])} выполнил условия спонсоров.\n"
         f"{rich('coin','🪙')} Начислено <b>+{club.points(amount)} S</b>\n\n"
         f"Выполнили условия: <b>{count}</b>\n"
         f"Баланс: <b>{club.points(club.balance(db, inviter))} S</b>"
@@ -164,7 +166,7 @@ def panel(db, uid, username, offset=None):
     url = link(db,uid,username)
     amount = reward(db)
     intro = (f"Получай <b>{club.points(amount)} S</b>, когда новый друг пройдёт капчу "
-             "и подпишется на всех спонсоров." if amount else "Начисление наград приостановлено.")
+             "и выполнит задания всех спонсоров. Для задания «Заявка» достаточно запроса по ссылке бота." if amount else "Начисление наград приостановлено.")
     text = (f"{rich('friends','👥')} <b>Приглашай друзей</b>\n\n{intro}\n\n"
             f"Приглашено: {total}  ·  Выполнили: {done}\nВ ожидании: {total-done}\n"
             f"Заработано: <b>{club.points(earned)} S</b>\n\n<code>{url}</code>")
@@ -176,7 +178,7 @@ def panel(db, uid, username, offset=None):
         for name, value, reason in db.execute("""
             SELECT p.name, f.amount,r.reason FROM friends f LEFT JOIN profiles p ON p.uid=f.uid LEFT JOIN friend_review r ON r.uid=f.uid
             WHERE f.inviter=? ORDER BY f.created DESC,f.uid DESC LIMIT 8 OFFSET ?""",(uid,offset)):
-            status = f"+{club.points(value)} S" if value else reason or "в очереди"
+            status = f"+{club.points(value)} S" if value else (reason or "в очереди").split(" · ")[0]
             text += f"\n{escape((name or 'Друг')[:34])} · {status}"
         if not total:
             text += "\nЗдесь появятся друзья, которые перешли по твоей ссылке."
@@ -272,15 +274,18 @@ def status(db, uid, reason, delay):
             WHERE uid=?""",(reason,delay,uid))
 
 
-def review_channels(db,uid):
-    return {r[0] for r in db.execute("""
-        SELECT channel FROM campaigns WHERE active=1
+def review_campaigns(db,uid):
+    # Keep the original campaign ID for requests that filled the final slot.
+    return db.execute("""
+        SELECT id,channel,title,requests FROM campaigns WHERE active=1
         UNION
-        SELECT c.channel FROM sponsor_hits h JOIN campaigns c ON c.id=h.campaign
-        JOIN friends f ON f.uid=h.uid
+        SELECT c.id,c.channel,c.title,c.requests FROM sponsor_hits h
+        JOIN campaigns c ON c.id=h.campaign JOIN friends f ON f.uid=h.uid
         WHERE h.uid=? AND h.at>=f.created AND c.used>=c.goal
+        AND NOT EXISTS(SELECT 1 FROM campaigns a WHERE a.active=1 AND a.channel=c.channel)
         AND (h.joined=0 OR NOT EXISTS(SELECT 1 FROM campaigns WHERE active=1))
-        """,(uid,))}
+        ORDER BY id
+        """,(uid,)).fetchall()
 
 
 async def recheck(db, main, uid, owner):
@@ -297,23 +302,35 @@ async def recheck(db, main, uid, owner):
     if not captcha.allowed(db,uid,owner):
         return status(db,uid,"ожидает капчу",3600)
     # Include completed campaigns that closed while a join request was pending.
-    channels = review_channels(db,uid)
+    channels = review_campaigns(db,uid)
     if not channels:
         return status(db,uid,"нет активных спонсоров",300)
     delay = 60 if row[2] < 900 else 900 if row[2] < 86400 else 21600
-    for channel in sorted(channels):
+    verified = set()
+    for c in channels:
+        if sponsors.valid_request(db,c,uid):
+            continue
+        channel = c["channel"]
+        title = " ".join((c["title"] or str(channel)).split())[:45]
+
         try:
             member = await main.get_chat_member(channel,uid)
         except TelegramRetryAfter as exc:
             status(db,uid,"повтор после лимита Telegram",exc.retry_after+2)
             raise
         except (TelegramAPIError,TimeoutError,OSError):
-            return status(db,uid,"ошибка проверки Telegram",120)
+            return status(db,uid,f"ошибка проверки Telegram · {title}",120)
         if not sponsors.is_member(member):
-            return status(db,uid,"ожидает вступления",delay)
+            if sponsors.valid_request(db,c,uid):
+                continue
+            reason = "нет заявки по ссылке" if c["requests"] else "ожидает вступления"
+            return status(db,uid,f"{reason} · {title}",delay)
+        verified.add(c["id"])
         if len(channels)>1:
             await asyncio.sleep(.2)
-    if channels != review_channels(db,uid):
+    if channels != review_campaigns(db,uid) or any(
+        c["id"] not in verified and not sponsors.valid_request(db,c,uid) for c in channels
+    ):
         return status(db,uid,"список изменился",5)
     user = SimpleNamespace(id=uid,full_name=row[1] or "Друг",is_bot=False)
     await qualify(db,main,user,owner)
@@ -355,3 +372,4 @@ def report(db, inviter):
     if done < total:
         lines.append("Ожидающие из списка отправлены на повторную проверку.")
     return "\n".join(lines)
+
