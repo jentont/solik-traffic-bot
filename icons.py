@@ -145,6 +145,9 @@ def premium_button(*, text, callback_data=None, url=None):
         "club:find:list":"search","club:daily":"check","club:free":"gift",
     }.get(callback_data,symbol)
     symbol = {
+        "Пригласить друга": "friends",
+        "Мои друзья": "person",
+        "Мои рефералы": "person",
         "Подтвердить аренду": "gift",
         "Отмена": "reply",
         "Посмотреть NFT": "search",

@@ -739,17 +739,29 @@ async def click(call, net, bot, username, manager):
                 text += f"\n№{i} · {s} · {states[state]}" + (
                     " до " + stamp(end) if end else ""
                 )
+        elif a in ("refer", "friends", "share"):
+            import referrals
+            if a == "share":
+                await call.answer("Перешли другу карточку с подарком.")
+                await referrals.share(db, bot, call.from_user, username)
+                return
+            offset = max(0, int(v[0])) if a == "friends" else None
+            text, rows = referrals.panel(db, u, username, offset)
         elif a in ("earn", "daily"):
+            import referrals
+            amount = referrals.reward(db)
+            friend_bonus = f"+{points(amount)} S за друга после подписок.\n" if amount else ""
             text = (
                 (
                     f"Получено {await daily(db, u, bot, username)} S\n"
                     if a == "daily"
                     else ""
                 )
-                + f"<b>Баланс · {points(balance(db,u))} S</b>\n<blockquote>+500 S за канал спонсора.\n+10–50 S в день за @{username} в био.</blockquote>\nВидео о Солике · /tiktok ссылка"
+                + f"<b>Баланс · {points(balance(db,u))} S</b>\n<blockquote>+500 S за канал спонсора.\n{friend_bonus}+10–50 S в день за @{username} в био.</blockquote>\nВидео о Солике · /tiktok ссылка"
             )
             rows = [
                 [premium_button(text="Спонсоры",callback_data="sp:list")],
+                [key("Мои рефералы", "refer"), key("Пригласить друга", "share")],
                 [key("Проверить профиль", "daily")],
             ]
         elif a in ("lot", "rent"):
@@ -814,8 +826,12 @@ async def click(call, net, bot, username, manager):
         if a in ("earn", "daily", "mine", "rent"):
             rows.append([key("Бесплатные NFT", "list")])
         await call.answer()
+        art = {
+            "earn":"blue-earn", "daily":"blue-earn", "mine":"blue-mine",
+            "refer":"blue-friends", "friends":"blue-friends",
+        }.get(a,"blue-catalog")
         await show_card(
-            call.message, "solik", silver_text(text), with_home(rows), "HTML", edit=True, gift=preview_slug
+            call.message, art, silver_text(text), with_home(rows), "HTML", edit=True, gift=preview_slug
         )
     except (TelegramAPIError, aiohttp.ClientError, TimeoutError, KeyError):
         await call.answer("Сервис временно недоступен", show_alert=True)

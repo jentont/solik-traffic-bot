@@ -27,6 +27,8 @@ def simple_keyboard(kb):
 
 async def show_card(message, art, text, keyboard, mode=None, *, edit=False, gift=None):
     path = Path(__file__).with_name(art + ".png")
+    if art.startswith("blue-"):
+        path = path.with_suffix(".jpg")
     import mirrors
     if gift and re.fullmatch(r"[a-zA-Z]+-[0-9]+", gift):
         key = (mirrors.current.get(), gift.lower())

@@ -1,0 +1,98 @@
+import asyncio
+import unittest
+from types import SimpleNamespace as NS
+from unittest.mock import AsyncMock, patch
+
+from aiogram import Bot
+from aiogram.types import Update
+from bot import dp
+from network import Network
+import club
+import referrals
+
+
+class Referrals(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.net = Network(":memory:")
+        self.db = self.net.db
+        self.addCleanup(self.db.close)
+        self.token = referrals.link(self.db, 11, "demo_bot").split("ref_")[1]
+        self.bot = Bot("123456:fake")
+        self.addAsyncCleanup(self.bot.session.close)
+
+    async def dispatch(self, text):
+        sender = dict(id=22, is_bot=False, first_name="Тест")
+        msg = dict(message_id=7, date=1, chat={"id":22,"type":"private"},
+                   text=text, **{"from":sender})
+        body = dict(message=msg)
+        if ":" in text:
+            body = dict(callback_query=dict(id="6",chat_instance="1",data=text,
+                                            message=msg,**{"from":sender}))
+        update = Update.model_validate(dict(update_id=1,**body),context={"bot":self.bot})
+        await dp.feed_update(self.bot,update,net=self.net,manager=1,username="demo_bot")
+
+    async def test_real_start_and_sponsor_gate(self):
+        with self.db:
+            self.db.executemany("""INSERT INTO campaigns(channel,title,url,goal,requests)
+                VALUES(?,'Канал','https://t.me/demo',100,0)""",[(-1001,),(-1002,)])
+        with (patch.object(Bot,"__call__",AsyncMock(return_value=NS(photo=[]))),
+              patch.object(Bot,"get_chat_member",AsyncMock()) as api,
+              patch.object(referrals,"photo",AsyncMock()) as notify):
+            api.return_value = NS(status="left")
+            await self.dispatch("/start ref_"+self.token)
+            self.assertEqual(tuple(referrals.stats(self.db,11)), (1,0,0))
+            code = self.db.execute("SELECT code FROM gate WHERE uid=22").fetchone()[0]
+            await self.dispatch(code)
+            api.side_effect = [NS(status="member"), NS(status="left")]
+            await self.dispatch("sp:check")
+            self.assertEqual(club.balance(self.db,11),0)
+            api.side_effect = None
+            api.return_value = NS(status="member")
+            await self.dispatch("sp:check")
+            await self.dispatch("sp:check")
+            await self.dispatch("/start ref_"+self.token)
+            self.assertEqual(club.balance(self.db,11),2000)
+            self.assertEqual(club.balance(self.db,22),1000)
+            notify.assert_awaited_once()
+            self.assertIn("Тест",referrals.panel(self.db,11,"demo_bot",0)[0])
+            self.assertIn("2 000",referrals.admin_panel(self.db,[],club.key)[0])
+
+    async def test_replays_and_mirrors(self):
+        other = referrals.link(self.db, 33, "mirror").split("ref_")[1]
+        for uid in (11,33,22):
+            referrals.attribute(self.db,uid,self.token,1)
+            referrals.attribute(self.db,uid,other,2)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM friends").fetchone()[0],1)
+        referrals.setup(self.db)
+        async def hit():
+            await asyncio.sleep(0)
+            return referrals.credit(self.db,22)
+        results = await asyncio.gather(*(hit() for _ in range(1200)))
+        self.assertEqual([x for x in results if x],[(11,1,2000)])
+        self.assertEqual(club.balance(self.db,11),2000)
+
+    async def test_block_pause_and_amount(self):
+        referrals.attribute(self.db,22,self.token,1)
+        for action in (["enabled","0"],["block","11"],["enabled","1"]):
+            referrals.admin_panel(self.db,action,club.key)
+            self.assertIsNone(referrals.credit(self.db,22))
+        referrals.admin_panel(self.db,["allow","11"],club.key)
+        referrals.admin_panel(self.db,["amount","3000"],club.key)
+        self.assertEqual(referrals.credit(self.db,22)[2],3000)
+
+    async def test_share(self):
+        bot = AsyncMock()
+        bot.id = 1
+        bot.me.return_value = NS(supports_inline_queries=False)
+        bot.send_photo.return_value = NS(photo=[NS(file_id="file")])
+        user = NS(id=11,is_premium=False)
+        await referrals.share(self.db,bot,user,"demo_bot")
+        args = bot.send_photo.await_args.kwargs
+        self.assertIn("ref_"+self.token,args["caption"])
+        self.assertNotIn("tg-emoji",args["caption"])
+        user.is_premium = True
+        bot.me.return_value.supports_inline_queries = True
+        with patch("icons.enabled",return_value=True), patch.dict("icons.SILVER",{"gift":"123"}):
+            await referrals.share(self.db,bot,user,"demo_bot")
+        self.assertIn("tg-emoji",bot.send_photo.await_args.kwargs["caption"])
+        self.assertEqual(bot.send_photo.await_args.args[1],"file")

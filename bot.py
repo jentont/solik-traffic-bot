@@ -34,6 +34,7 @@ import rent_app
 from menu import router, menu, destination, banner
 import games
 import club
+import referrals
 import contests, contest_bot
 
 _user_locks = WeakValueDictionary()
@@ -50,6 +51,8 @@ async def ordered_updates(handler, event, data):
 
 dp = Dispatcher()
 dp.update.outer_middleware(ordered_updates)
+dp.message.outer_middleware(referrals.capture)
+dp.inline_query.register(referrals.inline)
 dp.message.outer_middleware(captcha.guard)
 dp.callback_query.outer_middleware(captcha.guard)
 dp.message.outer_middleware(market_vault.protect_input)
@@ -261,7 +264,7 @@ async def handle(
             if cmd == "start":
                 club._searches.pop(uid,None)
                 club.register(net.db, uid)
-                if args.startswith("friend_"):
+                if args.startswith(("friend_", "ref_")):
                     args = ""
             checkout.clear(net.db, uid)
             if cmd in ("services", "terms") or (

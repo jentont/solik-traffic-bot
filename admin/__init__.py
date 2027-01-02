@@ -34,6 +34,7 @@ def home():
         [key("Тикеты", "tk:admin"), key("Выдать S", "adm:credit")],
         [key("Цены", "adm:prices"), key("Капча", "adm:captcha")],
         [key("Игры и чаты", "menu:panel"),key("База данных","db:home")],
+        [key("Рефералы", "adm:friends")],
         [key("В меню", "menu:home")],
     ]
 
@@ -178,6 +179,9 @@ async def navigate(call, net, manager, bot, username):
             return await render(msg, *home(), None)
         if action == "stats":
             text = data.stats(net, manager)
+        elif action == "friends":
+            import referrals
+            text, rows = referrals.admin_panel(db, params, key)
         elif action == "margin":
             text = data.margin(db)
             rows = [[key("Операции", "menu:finance")]]

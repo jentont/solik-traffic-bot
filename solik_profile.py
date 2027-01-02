@@ -16,7 +16,7 @@ async def apply(bot, profile, db):
         db.execute(
             "CREATE TABLE IF NOT EXISTS sol_profile_updates(bot INTEGER, version TEXT, PRIMARY KEY(bot,version))"
         )
-    desc_key = profile.id, "gift-only-test5"
+    desc_key = profile.id, "blue-daily-1"
     if not db.execute(
         "SELECT 1 FROM sol_profile_updates WHERE bot=? AND version=?", desc_key
     ).fetchone():
@@ -36,13 +36,13 @@ async def apply(bot, profile, db):
                 )
         except (TelegramAPIError, TimeoutError) as err:
             print("Solik descriptions unavailable", type(err).__name__, flush=True)
-    key = profile.id, "free-orbit-1"
+    key = profile.id, "blue-nft-1"
     if db.execute(
         "SELECT 1 FROM sol_profile_updates WHERE bot=? AND version=?", key
     ).fetchone():
         return
     try:
-        with Image.open(Path(__file__).with_name("avatar-orbit.png")) as photo:
+        with Image.open(Path(__file__).with_name("blue-avatar.jpg")) as photo:
             data = BytesIO()
             photo.convert("RGB").save(data, format="JPEG", quality=94)
         for lang in ("", "ru"):

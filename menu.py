@@ -13,6 +13,8 @@ from cards import show_card
 
 
 def banner(page):
+    if page in ("home", "profile", "helpdesk"):
+        return "blue-help" if page == "helpdesk" else "blue-" + page
     if (
         page in ("stars", "balance", "topup", "topup_help")
         or page.startswith("st:")
@@ -82,7 +84,7 @@ def menu(page, net, uid, username, owner=0, name="друг"):
             [club.key("БЕСПЛАТНО НФТ","free").model_copy(update={"style":"success"})],
             [club.key("Мои NFT","mine"),club.key("Заработать S","earn")],
             [premium_button(text="Спонсоры",callback_data="sp:list"),key("Профиль","profile")],
-            [key("Помощь","helpdesk")],
+            [club.key("Пригласить друга","share"),key("Помощь","helpdesk")],
         ]
         if staff(db, uid, owner):
             rows.append(

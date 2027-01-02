@@ -27,6 +27,8 @@ class Network:
         audience.setup(self.db)
         import captcha
         captcha.setup(self.db)
+        import referrals
+        referrals.setup(self.db)
         import sponsors, support
         sponsors.setup(self.db)
         support.setup(self.db)

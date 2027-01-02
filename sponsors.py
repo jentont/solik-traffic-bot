@@ -93,7 +93,7 @@ def is_member(member):
     )
 
 
-async def check(db, bot, uid, award=False, *, cached=False):
+async def check(db, bot, uid, award=False, *, cached=False, verified=None):
     channels = active(db)
     if not channels:
         return [], 0, False
@@ -117,6 +117,8 @@ async def check(db, bot, uid, award=False, *, cached=False):
             except (TelegramAPIError, TimeoutError):
                 failed = True
                 continue
+            if joined and verified is not None:
+                verified.add(c["id"])
             request = (
                 c["requests"]
                 and db.execute(
@@ -230,20 +232,27 @@ async def guard(handler, event, data):
                 "INSERT OR REPLACE INTO sponsor_start VALUES(?,?,?)",
                 (uid, client.id, text.partition(" ")[2][:64]),
             )
+    required = {c["id"] for c in active(db)}
+    verified = set()
     missing, bonus, failed = await check(
         db,
         data.get("sponsor_bot") or client,
         uid,
         action == "sp:check" and uid != owner,
+        verified=verified,
         cached=cb
         and not explicit
         and not action.startswith(("club:rent:", "club:fragment:", "club:daily")),
     )
+    if required and not missing and not failed and required <= verified and uid != owner:
+        import referrals
+        if db.execute("SELECT 1 FROM friends WHERE uid=? AND confirmed IS NULL", (uid,)).fetchone():
+            await referrals.qualify(db, data.get("sponsor_bot") or client, user, owner)
     if missing or action == "sp:list":
         if cb and not explicit:
             await event.answer("Сначала выполни задания спонсоров.")
         caption, kb = card(missing, bonus, failed, preview=uid == owner)
-        return await show_card(msg, "solik", caption, kb, "HTML", edit=cb)
+        return await show_card(msg, "blue-quests", caption, kb, "HTML", edit=cb)
     with db:
         saved = db.execute(
             "DELETE FROM sponsor_start WHERE uid=? AND bot=? RETURNING arg",
