@@ -6,7 +6,7 @@
 <header><h1>Солик · NFT</h1><b id="balance">Загрузка…</b></header>
 <nav><button class="on">Подарки</button><button>Юзернеймы</button><button>Мои NFT</button></nav>
 <input id="search" placeholder="Название, модель или номер"><div id="note" role="status">Загружаю каталог…</div><main></main>
-<dialog><img id="preview" hidden style="width:140px;margin:auto"><h2 id="title"></h2><p id="quote"></p><button id="accept">✅ Подтвердить аренду</button> <button id="cancel">❌ Отмена</button></dialog>
+<dialog><img id="preview" hidden style="width:140px;margin:auto"><h2 id="title"></h2><p id="quote"></p><button id="accept">Подтвердить аренду</button> <button id="cancel">❌ Отмена</button></dialog>
 <script>
 const tg=window.Telegram?.WebApp, qs=new URLSearchParams(location.search), $=s=>document.querySelector(s), tabs=[...document.querySelectorAll('nav button')], dlg=$('dialog')
 let mode=qs.get('kind')==='handles'?1:0, data, selected

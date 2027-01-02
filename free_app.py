@@ -1,5 +1,5 @@
 from aiohttp import web
-import club, pricing, leased, captcha
+import club, pricing, leased, captcha, fragment_link
 
 
 def catalog(db, uid: int):
@@ -72,45 +72,31 @@ async def handle(req, net, bot, owner):
         if selected != item or origin != "web" or cost != price:
             raise ValueError()
         offer = (slug, price, term, address)
-        text, rows = club.lot(db, uid, item, owner=owner)
-        slug = db.execute("SELECT slug FROM sol_pool WHERE id=?", (item,)).fetchone()[0]
-        if slug.startswith("@") or leased.lease(db, item) and not await linked(db, uid):
-            await client.send_message(
-                uid, text, parse_mode="HTML", reply_markup=club.with_home(rows)
-            )
-            return web.json_response(
-                dict(
-                    result="Продолжи в чате бота. До подтверждения подключения S не списываются.",
-                    chat=True,
-                )
-            )
-        if leased.lease(db, item):
-            if uid in club._issuing or len(club._issuing) >= 12:
-                raise ValueError()
-            import asyncio
+        if not address:
+            raise ValueError()
+        if uid in club._issuing or len(club._issuing) >= 12:
+            raise ValueError()
+        import asyncio
 
-            task = asyncio.create_task(
-                club.reserve_lease(db, client, owner, uid, item, "rent", cost, offer=offer)
-            )
-            club._issuing[uid] = task
-            task.add_done_callback(lambda _: club._issuing.pop(uid, None))
+        task = asyncio.create_task(
+            club.reserve_lease(db, client, owner, uid, item, "rent", cost, offer=offer)
+        )
+        club._issuing[uid] = task
+        task.add_done_callback(lambda _: club._issuing.pop(uid, None))
+        try:
             result = await asyncio.shield(task)
-        else:
-            job = club.book(db, uid, item, "rent", cost, offer=offer)
-            result = f"Заявка №{job} · ожидает выдачи. S в резерве."
-            await club.notify(bot, owner, f"Заявка №{job} · /nftadmin")
-        return web.json_response(dict(result=result))
+        except leased.Unlinked:
+            result = fragment_link.UNLINKED
+        try:
+            await client.send_message(
+                uid, result, parse_mode=None, reply_markup=club.kb(fragment_link.actions())
+            )
+        except Exception:
+            return web.json_response(dict(result=result))
+        return web.json_response(dict(result=result, chat=True))
     except Exception:
         return web.json_response(
             dict(
                 error="Не удалось подтвердить аренду. Проверь «Мои NFT», баланс и доступность лота."
             )
         )
-
-
-async def linked(db, uid):
-    try:
-        await leased.require_account(db, uid)
-    except ValueError:
-        return False
-    return True

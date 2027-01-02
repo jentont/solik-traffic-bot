@@ -77,6 +77,11 @@ class CardTests(unittest.IsolatedAsyncioTestCase):
             args = call.message.edit_media.await_args.kwargs
             self.assertTrue(args["media"].media.endswith("/icecream-123.medium.jpg"))
             self.assertIn("Ice Cream #123", args["media"].caption)
+            self.assertIn("24 часа", args["media"].caption)
+            labels = [button.text for row in args["reply_markup"].inline_keyboard for button in row]
+            self.assertEqual(labels[0], "Подтвердить аренду")
+            self.assertNotIn("Подключить Telegram", labels)
+            self.assertNotIn("Через Fragment · Connect TON", labels)
             self.assertFalse(db.execute("SELECT 1 FROM sol_jobs").fetchone())
             call.data = args["reply_markup"].inline_keyboard[1][0].callback_data
             with patch("club.show_card", AsyncMock()) as card:

@@ -9,7 +9,7 @@ import aiohttp
 from aiogram.types import InlineKeyboardButton, CopyTextButton
 from rentals import key
 
-TERM = 5 * 60
+TERM = 24 * 60 * 60
 from operations import stamp
 
 
@@ -176,10 +176,10 @@ def lease(db, item):
     ).fetchone()
 
 
-def eligible(row, buffer=BUFFER):
+def eligible(row, buffer=BUFFER, *, term=TERM):
     now = int(time.time())
     return bool(
-        row and row[2] and row[1] >= now + TERM + buffer and row[3] >= now - 1800
+        row and row[2] and row[1] >= now + term + buffer and row[3] >= now - 1800
     )
 
 
@@ -189,7 +189,7 @@ def enable(db, ids):
             if db.execute("SELECT 1 FROM sol_pool WHERE id=? AND slug LIKE '@%'", (i,)).fetchone():
                 raise ValueError("Доступны только NFT-подарки.")
             if not eligible(lease(db, i)):
-                raise ValueError(f"Лот {i} недоступен на 5 минут. Обнови /nftsync.")
+                raise ValueError(f"Лот {i} недоступен на 24 часа. Обнови /nftsync.")
             db.execute("UPDATE sol_pool SET sale=0 WHERE id=?", (i,))
 
 

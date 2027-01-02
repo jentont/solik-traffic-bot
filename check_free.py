@@ -27,11 +27,11 @@ def serve(route):
     if req.url.endswith("/catalog"):
         return route.fulfill(
             json=dict(
-                balance=5000, term=300, duration='5 мин', items=[gift, name], mine=[dict(gift, state="active")]
+                balance=5000, term=86400, duration='24 часа', items=[gift, name], mine=[dict(gift, state="active")]
             )
         )
     if req.url.endswith("/quote"):
-        return route.fulfill(json=dict(token="mock", cost=req.post_data_json["expected"], duration="5 мин"))
+        return route.fulfill(json=dict(token="mock", cost=req.post_data_json["expected"], duration="24 часа"))
     if req.url.endswith("/cancel"):
         return route.fulfill(json=dict(cancelled=True))
     if req.url.endswith("/book"):
@@ -63,7 +63,7 @@ with sync_playwright() as p:
         page.locator("main button").click()
         page.click("#accept")
         page.get_by_text("OK", exact=True).wait_for()
-        assert orders[-1] == dict(id=2, expected=3000, token='mock', term=300, auth="test", bot=None)
+        assert orders[-1] == dict(id=2, expected=3000, token='mock', term=86400, auth="test", bot=None)
         page.get_by_text("Мои NFT", exact=True).click()
         assert page.locator("main button").is_disabled()
         assert page.evaluate("document.documentElement.scrollWidth") <= width

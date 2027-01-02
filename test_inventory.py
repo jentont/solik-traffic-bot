@@ -83,7 +83,7 @@ class SolikTests(unittest.IsolatedAsyncioTestCase):
             end = self.db.execute(
                 "SELECT until FROM sol_jobs WHERE state='active'"
             ).fetchone()[0]
-            self.assertAlmostEqual(end, time.time() + 300, delta=2)
+            self.assertAlmostEqual(end, time.time() + 86400, delta=2)
             with self.db:
                 self.db.execute(
                     "UPDATE sol_jobs SET until=unixepoch()-1 WHERE state='active'"
@@ -91,12 +91,7 @@ class SolikTests(unittest.IsolatedAsyncioTestCase):
             display.reset_mock()
             await club.expire_jobs(bot, self.db, 77)
             display.assert_not_awaited()
-            with self.assertRaises(ValueError):
-                club.lot(self.db, 23, 1)
-            job = self.db.execute(
-                "SELECT id FROM sol_jobs WHERE state='verify'"
-            ).fetchone()[0]
-            club.finish(self.db, job, "free")
+            self.assertEqual(self.db.execute("SELECT count(*) FROM sol_jobs WHERE state='ended'").fetchone()[0], 1)
             self.assertIn("Mood Pack", club.lot(self.db, 23, 1)[0])
 
     async def test_market_key(self):
@@ -197,6 +192,6 @@ class SolikTests(unittest.IsolatedAsyncioTestCase):
             bot.send_message.assert_awaited_once()
         self.assertAlmostEqual(
             self.db.execute("SELECT until FROM sol_jobs").fetchone()[0],
-            time.time() + 300,
+            time.time() + 86400,
             delta=2,
         )

@@ -144,6 +144,13 @@ def premium_button(*, text, callback_data=None, url=None):
         "sp:check":"check","tk:admin":"ticket","tk:new":"ticket","tk:mine":"clock",
         "club:find:list":"search","club:daily":"check","club:free":"gift",
     }.get(callback_data,symbol)
+    symbol = {
+        "Подтвердить аренду": "gift",
+        "Отмена": "reply",
+        "Посмотреть NFT": "search",
+        "Как отобразить подарок?": "support",
+        "Открыть Fragment": "nft",
+    }.get(text, symbol)
     if tab=="club:choose:list":icon="gift"
     if tab=="club:choose:handles":icon="users"
     if text in ("Назад","В админку"):symbol="reply" if text=="Назад" else "settings"

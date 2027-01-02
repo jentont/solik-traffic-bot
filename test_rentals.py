@@ -56,7 +56,7 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
     def test_catalog(self):
         text, rows = club.catalog(self.db, 23)
         labels = [b.text for b in flat(rows)]
-        self.assertIn("Цена за 5 минут", text)
+        self.assertIn("Цена за 24 часа", text)
         self.assertEqual(labels.count("Ice Cream · 2/2"), 1)
         self.assertNotIn("Hidden", labels)
         self.assertNotIn("Sold", labels)

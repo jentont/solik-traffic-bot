@@ -76,7 +76,7 @@ def menu(page, net, uid, username, owner=0, name="друг"):
         text = (
             f"{rich('star', '⭐')} <b>Привет, {greeting}</b>\n\n"
             f"Твой баланс: <b>{club.points(club.balance(db, uid))} {coin()}</b>\n"
-            "<blockquote>Выбери NFT-подарок на 5 минут.\nПодписка на канал спонсора · +500 S</blockquote>"
+            "<blockquote>Выбери NFT-подарок на 24 часа.\nПодписка на канал спонсора · +500 S</blockquote>"
         )
         rows = [
             [club.key("БЕСПЛАТНО НФТ","free").model_copy(update={"style":"success"})],
@@ -100,7 +100,7 @@ def menu(page, net, uid, username, owner=0, name="друг"):
     elif page == "terms":
         text = (
             "Правила и возвраты · Солик\n\n"
-            "Аренда NFT-подарков действует 5 минут. Стоимость в S указана перед подтверждением. При отмене заявки резерв вернётся на баланс.\n\n"
+            "Аренда NFT-подарков действует 24 часа. Стоимость в S указана перед подтверждением. При отмене заявки резерв вернётся на баланс.\n\n"
             "По прошлым заказам через Fragment или Telegram Premium напиши /paysupport и номер заказа.\n"
             "Если номера нет, укажи дату, сумму и товар. Поддержка сверит оплату и выдачу "
             "и сообщит о решении и сроках возврата в этом чате. Не отправляй пароли, коды и данные карты."
@@ -168,7 +168,7 @@ def menu(page, net, uid, username, owner=0, name="друг"):
         )
         rows = [[key("К раздачам", "events"), key("Мои призы", "prizes")]]
     elif page == "events":
-        text = "Конкурсы Солика\n\nУгадай слово, Кубики, Реакция, Ребус, Угадай число, Поймай Солика и Топ активности.\n\nПобедитель получает S на баланс автоматически. Цены за 5 минут смотри в каталоге NFT."
+        text = "Конкурсы Солика\n\nУгадай слово, Кубики, Реакция, Ребус, Угадай число, Поймай Солика и Топ активности.\n\nПобедитель получает S на баланс автоматически. Цены за 24 часа смотри в каталоге NFT."
         rows = []
         for gid, name, prompt, price, kind, amount in db.execute(
             """
@@ -228,7 +228,7 @@ def menu(page, net, uid, username, owner=0, name="друг"):
             )
         else:
             text += "\n\nВыигрывай в играх и копи S на аренду NFT."
-        text += "\n\nАренда за S действует 5 минут."
+        text += "\n\nАренда за S действует 24 часа."
         gifts = [
             f"№{gid} · {price} ⭐ · {rewards.labels[state]}"
             for gid, price, state in db.execute(
@@ -246,7 +246,7 @@ def menu(page, net, uid, username, owner=0, name="друг"):
             [key("Профиль","profile")],
         ]
     else:
-        text = "Бесплатная аренда · 5 минут за S"
+        text = "Бесплатная аренда · 24 часа за S"
         rows = [
             [club.key("Бесплатные NFT", "free")],
             [club.key("Заработать S", "earn"), club.key("Мои NFT", "mine")],

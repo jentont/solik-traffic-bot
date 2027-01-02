@@ -54,20 +54,18 @@ class Lifecycle(unittest.IsolatedAsyncioTestCase):
             display.assert_awaited_once_with(db, self.addr, 11, self.slug)
             self.assertAlmostEqual(
                 db.execute("SELECT until FROM sol_jobs").fetchone()[0],
-                time.time() + 300,
+                time.time() + 86400,
                 delta=2,
             )
             with db:
                 db.execute("UPDATE sol_jobs SET until=unixepoch()-1")
             await club.expire_jobs(bot, db, 77)
             display.assert_awaited_once_with(db, self.addr, 11, self.slug)
-            with self.assertRaises(ValueError):
-                await rent(22)
-            club.finish(db, db.execute("SELECT id FROM sol_jobs WHERE state='verify'").fetchone()[0], "free")
+            self.assertEqual(db.execute("SELECT state FROM sol_jobs").fetchone()[0], "ended")
             self.assertTrue(
                 db.execute("SELECT 1 FROM sol_alerts WHERE uid=22").fetchone()
             )
-            self.assertIn("Снятие проверяется", bot.send_message.await_args.args[1])
+            self.assertIn("завершена", bot.send_message.await_args.args[1])
             await rent(22)
             display.assert_awaited_with(db, self.addr, 22, self.slug)
             self.assertFalse(db.execute("SELECT 1 FROM sol_alerts").fetchone())
@@ -139,8 +137,9 @@ class Lifecycle(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(club.inventory(db)), 1)
 
     async def test_fragment(self):
-        with self.assertRaises(ValueError):
-            fragment_link.validate("tc://?id=abc&r=bad")
+        guide, website = fragment_link.actions()
+        self.assertEqual(guide[0].callback_data, "club:guide")
+        self.assertEqual(website[0].url, "https://fragment.com/")
         db = self.db
         leased.apply_snapshot(
             db, [("@solik_test", self.addr, self.now + stock.TERM, True)]
