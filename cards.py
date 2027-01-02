@@ -25,9 +25,32 @@ def simple_keyboard(kb):
     )
 
 
-async def show_card(message, art, text, keyboard, mode=None, *, edit=False):
+async def show_card(message, art, text, keyboard, mode=None, *, edit=False, gift=None):
     path = Path(__file__).with_name(art + ".png")
     import mirrors
+    if gift and re.fullmatch(r"[a-zA-Z]+-[0-9]+", gift):
+        key = (mirrors.current.get(), gift.lower())
+        url = f"https://nft.fragment.com/gift/{gift.lower()}.medium.jpg"
+        try:
+            media = cache.get(key, url)
+            if edit and message.photo:
+                sent = await message.edit_media(
+                    media=InputMediaPhoto(media=media, caption=text, parse_mode=mode),
+                    reply_markup=keyboard,
+                )
+            else:
+                sent = await message.answer_photo(
+                    media, caption=text, parse_mode=mode, reply_markup=keyboard
+                )
+            if isinstance(sent, Message) and sent.photo:
+                if len(cache) >= 1024:
+                    cache.pop(next(iter(cache)))
+                cache[key] = sent.photo[-1].file_id
+            return sent
+        except TelegramBadRequest as exc:
+            if "message is not modified" in exc.message.lower():
+                return
+            cache.pop(key, None)
     cache_key=(mirrors.current.get(),path)
     photo = path.is_file() and len(text.encode("utf-16-le")) <= 1900
     basic_text = re.sub(r"</?tg-emoji\b[^>]*>", "", text) if mode == "HTML" else text

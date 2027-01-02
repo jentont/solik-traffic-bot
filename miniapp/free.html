@@ -1,12 +1,12 @@
 <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Солик · NFT</title>
 <script src="https://telegram.org/js/telegram-web-app.js?59"></script>
 <style>
-@font-face{font-family:Manrope;src:url(/rent/Manrope.ttf)}*{box-sizing:border-box}body{margin:auto;max-width:740px;background:#eef5ff;color:#132b52;padding:18px;font:15px Manrope,sans-serif}header{background:#d6e8ff url(/rent/solik-portrait.png) right center/auto 100% no-repeat;border-radius:22px;padding:22px}h1{font-size:23px;margin:0 0 7px}nav{display:flex;gap:6px;margin:14px 0}button,input{font:inherit;border:0;border-radius:14px;background:white;color:inherit;padding:12px;min-width:0}button{cursor:pointer;font-weight:bold;flex:1}button.on,#accept{background:#195fdb;color:white}input{width:100%;margin-bottom:14px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,45%),1fr));gap:10px}main button{display:grid;gap:6px;text-align:left;overflow-wrap:anywhere;align-content:start}img,.at{width:100%;aspect-ratio:1;border-radius:12px;background:#e3efff;display:grid;place-items:center;object-fit:cover;font-size:48px}small{color:#526a8a;font-size:13px}button:disabled{opacity:.64;cursor:default}dialog{border:none;border-radius:22px;color:inherit;width:min(92%,380px)}dialog::backdrop{background:#0d244476}#note{white-space:pre-line}p{overflow-wrap:anywhere}
+@font-face{font-family:Manrope;src:url(/rent/Manrope.ttf)}*{box-sizing:border-box}body{margin:auto;max-width:740px;background:#eef5ff;color:#132b52;padding:18px;font:15px Manrope,sans-serif}header{background:#d6e8ff url(/rent/solik-portrait.png) right center/auto 100% no-repeat;border-radius:22px;padding:22px}h1{font-size:23px;margin:0 0 7px}nav{display:flex;gap:6px;margin:14px 0}button,input{font:inherit;border:0;border-radius:14px;background:white;color:inherit;padding:12px;min-width:0}button{cursor:pointer;font-weight:bold;flex:1}button.on,#accept{background:#195fdb;color:white}input{width:100%;margin-bottom:14px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,45%),1fr));gap:10px}main button{display:grid;gap:6px;text-align:left;overflow-wrap:anywhere;align-content:start}img,.at{width:100%;aspect-ratio:1;border-radius:12px;background:#e3efff;display:grid;place-items:center;object-fit:cover;font-size:48px}small{color:#526a8a;font-size:13px}button:disabled{opacity:.64;cursor:default}dialog{border:none;border-radius:22px;color:inherit;width:min(92%,380px)}dialog::backdrop{background:#0d244476}[hidden]{display:none}#quote,#note{white-space:pre-line}p{overflow-wrap:anywhere}
 </style>
-<header><h1>Солик · NFT</h1><b id="balance">Аренда на 5 минут</b></header>
+<header><h1>Солик · NFT</h1><b id="balance">Загрузка…</b></header>
 <nav><button class="on">Подарки</button><button>Юзернеймы</button><button>Мои NFT</button></nav>
 <input id="search" placeholder="Название, модель или номер"><div id="note" role="status">Загружаю каталог…</div><main></main>
-<dialog><h2 id="title"></h2><p id="quote"></p><button id="accept">Подтвердить</button> <button id="cancel">Отмена</button></dialog>
+<dialog><img id="preview" hidden style="width:140px;margin:auto"><h2 id="title"></h2><p id="quote"></p><button id="accept">✅ Подтвердить аренду</button> <button id="cancel">❌ Отмена</button></dialog>
 <script>
 const tg=window.Telegram?.WebApp, qs=new URLSearchParams(location.search), $=s=>document.querySelector(s), tabs=[...document.querySelectorAll('nav button')], dlg=$('dialog')
 let mode=qs.get('kind')==='handles'?1:0, data, selected
@@ -28,17 +28,54 @@ function draw(){
   }else if(mode===1){const a=document.createElement('div');a.className='at';a.textContent='@';b.append(a)}
   const status=({pending:'В резерве',active:mode===2?'Активна':'Занят',verify:'На проверке'})[x.state]||'Свободно'
   b.append(x.title)
-  for(const s of [x.model,x.cost+' S / 5 мин',status+(x.end?' · до '+new Date(x.end*1000).toLocaleString('ru'):'')]){
+  for(const s of [x.model,x.cost+' S / '+data.duration,status+(x.end?' · до '+new Date(x.end*1000).toLocaleString('ru'):'')]){
    if(s){let el=document.createElement('small');el.textContent=s;b.append(el)}
   }
-  b.disabled=!!x.state;b.onclick=()=>{selected=x;$('#title').textContent=x.title;$('#quote').textContent='Цена: '+x.cost+' S за 5 минут. '+(mode?'Назначение через Fragment в чате бота.':'После подтверждения S попадут в резерв.');dlg.showModal()};root.append(b)
+  b.disabled=!!x.state
+  b.onclick=()=>openGift(x)
+  root.append(b)
  }
  if(!root.childElementCount)root.textContent='Здесь пока пусто'
+}
+async function openGift(x){
+ const root=$('main')
+ root.inert=true
+ const request={id:x.id,expected:x.cost,term:data.term}
+ try{
+  const quote=await api('quote',request)
+  if(!quote.token)throw Error(quote.error||'Обнови каталог.')
+  selected={...request,token:quote.token}
+  $('#title').textContent='🎁 '+x.title
+  const preview=$('#preview')
+  preview.hidden=true
+  preview.onload=()=>preview.hidden=false
+  preview.onerror=()=>preview.hidden=true
+  if(!x.slug.startsWith('@')){
+   preview.src='https://nft.fragment.com/gift/'+encodeURIComponent(x.slug.toLowerCase())+'.medium.jpg'
+   preview.alt=x.title
+  }else preview.removeAttribute('src')
+  $('#quote').textContent='✨ Коллекционный NFT\n⏳ Срок аренды: '+quote.duration+'\n💎 Стоимость: '+quote.cost+' S\n\nПодтвердить аренду?'
+  dlg.showModal()
+ }catch(e){$('#note').textContent=e.message||'Обнови каталог.'}
+ finally{root.inert=false}
 }
 async function load(){try{data=await api('catalog');$('#balance').textContent='Твой баланс: '+data.balance+' S';draw()}catch(e){$('#note').textContent=e.message||'Открой каталог заново через бота после /start.'}}
 tabs.forEach((b,i)=>b.onclick=()=>{mode=i;$('#search').value='';draw()})
 $('#search').oninput=draw;$('#cancel').onclick=()=>dlg.close()
-$('#accept').onclick=async()=>{dlg.close();$('main').inert=true;$('#note').textContent='Проверяю…'
-try{const r=await api('book',{id:selected.id,expected:selected.cost,term:300});$('#note').textContent=r.result||r.error;if(r.chat)tg?.close();await load()}catch(e){$('#note').textContent=e.message||'Проверь «Мои NFT» перед повтором.'}finally{$('main').inert=false}}
+dlg.onclose=()=>{
+ if(selected){
+  api('cancel',{token:selected.token}).catch(()=>{})
+  selected=null
+ }
+}
+$('#accept').onclick=async()=>{
+ if(!selected)return
+ const order=selected
+ selected=null
+ dlg.close();$('main').inert=true;$('#note').textContent='Проверяю…'
+try{const r=await api('book',order);$('#note').textContent=r.result||r.error;if(r.chat)tg?.close();await load()}catch(e){$('#note').textContent=e.message||'Проверь «Мои NFT» перед повтором.'}finally{$('main').inert=false}}
+document.addEventListener('visibilitychange',()=>{
+ if(!document.hidden&&!dlg.open&&!$('main').inert)load()
+})
 $('#note').textContent='';load()
 </script></html>

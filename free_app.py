@@ -25,7 +25,7 @@ def catalog(db, uid: int):
             (uid,),
         )
     ]
-    return dict(items=items, mine=mine, balance=club.balance(db, uid))
+    return dict(items=items, mine=mine, balance=club.balance(db, uid), term=leased.TERM, duration=club.duration())
 
 
 async def handle(req, net, bot, owner):
@@ -52,15 +52,26 @@ async def handle(req, net, bot, owner):
         return web.json_response({"error":"Подпишись на спонсоров и нажми «Проверить» в чате бота."},status=403)
     if req.match_info["action"] == "catalog":
         return web.json_response(catalog(db, uid))
-    if req.match_info["action"] != "book":
+    action = req.match_info["action"]
+    if action not in ("quote", "book", "cancel"):
         raise web.HTTPNotFound()
     try:
+        if action == "cancel":
+            club.consume(db, uid, body["token"], cancel=True)
+            return web.json_response(dict(cancelled=True))
         item = int(body["id"])
         cost = pricing.rate(db, item)
         if body.get("term") != leased.TERM:
             return web.json_response(dict(error="Срок аренды изменился. Открой каталог заново."))
         if body.get("expected") != cost:
             return web.json_response(dict(error="Цена изменилась. Обнови каталог."))
+        if action == "quote":
+            token, cost = club.confirmation(db, uid, item, "web")
+            return web.json_response(dict(token=token, cost=cost, duration=club.duration()))
+        selected, slug, price, term, origin, address = club.consume(db, uid, body["token"])
+        if selected != item or origin != "web" or cost != price:
+            raise ValueError()
+        offer = (slug, price, term, address)
         text, rows = club.lot(db, uid, item, owner=owner)
         slug = db.execute("SELECT slug FROM sol_pool WHERE id=?", (item,)).fetchone()[0]
         if slug.startswith("@") or leased.lease(db, item) and not await linked(db, uid):
@@ -79,13 +90,13 @@ async def handle(req, net, bot, owner):
             import asyncio
 
             task = asyncio.create_task(
-                club.reserve_lease(db, client, owner, uid, item, "rent", cost)
+                club.reserve_lease(db, client, owner, uid, item, "rent", cost, offer=offer)
             )
             club._issuing[uid] = task
             task.add_done_callback(lambda _: club._issuing.pop(uid, None))
             result = await asyncio.shield(task)
         else:
-            job = club.book(db, uid, item, "rent", cost)
+            job = club.book(db, uid, item, "rent", cost, offer=offer)
             result = f"Заявка №{job} · ожидает выдачи. S в резерве."
             await club.notify(bot, owner, f"Заявка №{job} · /nftadmin")
         return web.json_response(dict(result=result))

@@ -27,9 +27,13 @@ def serve(route):
     if req.url.endswith("/catalog"):
         return route.fulfill(
             json=dict(
-                balance=5000, items=[gift, name], mine=[dict(gift, state="active")]
+                balance=5000, term=300, duration='5 мин', items=[gift, name], mine=[dict(gift, state="active")]
             )
         )
+    if req.url.endswith("/quote"):
+        return route.fulfill(json=dict(token="mock", cost=req.post_data_json["expected"], duration="5 мин"))
+    if req.url.endswith("/cancel"):
+        return route.fulfill(json=dict(cancelled=True))
     if req.url.endswith("/book"):
         orders.append(req.post_data_json)
         return route.fulfill(json=dict(result="OK"))
@@ -44,7 +48,13 @@ with sync_playwright() as p:
         page.route("**/*", serve)
         page.goto("https://solik.test/free/?kind=list")
         page.locator("main button").click()
+        page.locator("dialog").wait_for()
+        assert "Ice Cream #123" in page.inner_text("dialog")
+        assert "2000 S" in page.inner_text("#quote")
+        assert page.get_attribute("#preview","src").endswith("icecream-123.medium.jpg")
+        before = len(orders)
         page.click("#cancel")
+        assert len(orders) == before
         page.fill("#search", "missing")
         assert not page.locator("main button").count()
         page.fill("#search", "blue")
@@ -53,7 +63,7 @@ with sync_playwright() as p:
         page.locator("main button").click()
         page.click("#accept")
         page.get_by_text("OK", exact=True).wait_for()
-        assert orders[-1] == dict(id=2, expected=3000, term=300, auth="test", bot=None)
+        assert orders[-1] == dict(id=2, expected=3000, token='mock', term=300, auth="test", bot=None)
         page.get_by_text("Мои NFT", exact=True).click()
         assert page.locator("main button").is_disabled()
         assert page.evaluate("document.documentElement.scrollWidth") <= width
