@@ -35,10 +35,27 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         club.finish(d, club.book(d, 2, 1, "rent", 2000), "issued")
         self.assertRaises(ValueError, club.book, d, 1, 1, "rent", 2000)
 
+    async def test_daily_release(self):
+        d = self.d
+        b = AsyncMock()
+        job = club.book(d, 1, 1, "rent", 2000)
+        club.finish(d, job, "issued")
+        with d:
+            d.execute("UPDATE sol_jobs SET until=0")
+        for _ in range(2):
+            await club.expire_jobs(b, d, None)
+        self.assertEqual(d.execute("SELECT state FROM sol_jobs").fetchone()[0], "ended")
+        b.send_message.assert_awaited_once()
+        self.assertEqual(b.send_message.call_args.args[0], 1)
+        self.assertEqual([tuple(r) for r in d.execute("SELECT job,uid FROM sol_alerts")], [(job,3)])
+
     async def test_release(self):
         d = self.d
         b = AsyncMock()
         i = club.book(d, 1, 1, "rent", 2000)
+        # Only legacy rentals without a saved term require manual release.
+        with d:
+            d.execute("DELETE FROM sol_rental_terms WHERE job=?", (i,))
         club.finish(d, i, "issued")
         self.assertRaises(ValueError, club.finish, d, i, "free")
         with d:

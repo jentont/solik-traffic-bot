@@ -21,6 +21,8 @@ PREM = {3: 1000, 6: 1500, 12: 2500}
 
 
 def setup(db):
+    import star_coins
+    star_coins.setup(db)
     pricing.setup(db)
     leased.setup(db)
     stock.setup(db)

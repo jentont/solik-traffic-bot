@@ -163,7 +163,7 @@ def card(channels, bonus=0, failed=False, *, preview=False):
     if bonus:
         text += f"Начислено <b>+{bonus:,} S</b>\n".replace(",", " ")
     if channels:
-        text += "<blockquote>Подпишись на все каналы и нажми «Проверить». За каждый канал — 500 S один раз.</blockquote>"
+        text += "<blockquote>Подпишись на каналы, вступи в группы и нажми «Проверить». За каждое задание — 500 S один раз.</blockquote>"
         if any(c["requests"] for c in channels):
             text += (
                 "\nДля кнопок «Заявка» достаточно отправить заявку по указанной ссылке."
@@ -233,6 +233,7 @@ async def guard(handler, event, data):
                 (uid, client.id, text.partition(" ")[2][:64]),
             )
     required = {c["id"] for c in active(db)}
+    pending_friend = db.execute("SELECT 1 FROM friends WHERE uid=? AND confirmed IS NULL", (uid,)).fetchone()
     verified = set()
     missing, bonus, failed = await check(
         db,
@@ -240,13 +241,13 @@ async def guard(handler, event, data):
         uid,
         action == "sp:check" and uid != owner,
         verified=verified,
-        cached=cb
+        cached=cb and not pending_friend
         and not explicit
         and not action.startswith(("club:rent:", "club:fragment:", "club:daily")),
     )
     if required and not missing and not failed and required <= verified and uid != owner:
         import referrals
-        if db.execute("SELECT 1 FROM friends WHERE uid=? AND confirmed IS NULL", (uid,)).fetchone():
+        if pending_friend:
             await referrals.qualify(db, data.get("sponsor_bot") or client, user, owner)
     if missing or action == "sp:list":
         if cb and not explicit:

@@ -16,9 +16,9 @@ COLORS = {
     "danger": "Красный",
 }
 STEPS = {
-    "title": "1/4 · Как называется канал?",
-    "url": "2/4 · Пришли @username или ссылку t.me. Для закрытого канала пришли ссылку-приглашение.",
-    "channel": "Выбери канал для ссылки или введи его ID вида -100…",
+    "title": "1/4 · Как называется канал или группа?",
+    "url": "2/4 · Пришли @username или ссылку t.me. Для закрытой группы или канала пришли ссылку-приглашение.",
+    "channel": "Выбери группу или канал для ссылки либо введи отрицательный ID чата. Сверь ID со ссылкой перед подключением.",
     "goal": "3/4 · Сколько уникальных участников нужно? Например, 1000.",
     "style": "4/4 · Выбери цвет кнопки.",
 }
@@ -52,8 +52,8 @@ async def icon(bot, owner, chat):
 
 
 def overview(db, page=0):
-    text = "<b>Спонсоры</b>\n<blockquote>500 S за канал один раз. При достижении лимита показ останавливается.</blockquote>\n"
-    rows = [[key("Добавить канал", "sp:add")]]
+    text = "<b>Спонсоры</b>\n<blockquote>500 S за канал или группу один раз. При достижении лимита показ останавливается.</blockquote>\n"
+    rows = [[key("Добавить канал или группу", "sp:add")]]
     campaigns = db.execute(
         "SELECT c.*,(SELECT count(*) FROM sponsor_hits h WHERE h.campaign=c.id) AS awarded,(SELECT count(*) FROM sponsor_hits h JOIN sponsor_seen s USING(campaign,uid) WHERE h.campaign=c.id AND joined AND NOT already) AS accepted FROM campaigns c ORDER BY active DESC,id DESC LIMIT 7 OFFSET ?",
         (page * 6,),
@@ -116,7 +116,7 @@ def screen(db, d):
     text = STEPS.get(step, "")
     rows = []
     if step == "title":
-        text += "\nСначала назначь основного бота администратором канала. Для заявок дай право приглашать участников."
+        text += "\nСначала назначь основного бота администратором группы или канала. Для заявок дай право приглашать участников."
     if step == "channel":
         rows = [
             [btn(title, f"chan:{cid}")]
@@ -134,7 +134,7 @@ def screen(db, d):
             for k, title in COLORS.items()
         ]
     if step == "mode":
-        text = "<b>Что засчитывать?</b>\nПодписка — участник уже в канале. Заявка — бот получил запрос по точной ссылке. Telegram может скрыть ссылку другого администратора."
+        text = "<b>Что засчитывать?</b>\nПодписка — участник уже в группе или канале. Заявка — бот получил запрос по точной ссылке. Telegram может скрыть ссылку другого администратора."
         rows = [
             [btn("Подписку", "mode:member")],
             [btn("Заявку по моей ссылке", "mode:request")],
@@ -154,15 +154,24 @@ def screen(db, d):
     return text, rows
 
 
+class SponsorError(ValueError):
+    pass
+
+
 async def channel(bot, cid, mode="member"):
-    chat = await bot.get_chat(cid)
+    if isinstance(cid, int) and cid >= 0:
+        raise SponsorError("ID группы или канала должен быть отрицательным.")
+    try:
+        chat = await bot.get_chat(cid)
+    except TelegramAPIError as exc:
+        raise SponsorError("Чат недоступен. Проверь ID или @username и добавь основного бота в чат.") from exc
+    if chat.type not in ("channel", "group", "supergroup"):
+        raise SponsorError("Нужен канал, группа или супергруппа.")
     me = await bot.get_chat_member(chat.id, bot.id)
-    if (
-        chat.type != "channel"
-        or me.status != "administrator"
-        or (mode != "member" and not me.can_invite_users)
-    ):
-        raise ValueError()
+    if me.status != "administrator":
+        raise SponsorError("Назначь основного бота администратором этого чата.")
+    if mode != "member" and not getattr(me, "can_invite_users", False):
+        raise SponsorError("Для заявок дай боту право приглашать участников.")
     return chat
 
 
@@ -202,6 +211,8 @@ async def reply(message, net, bot, manager):
             else:
                 raise ValueError()
         elif d["step"] == "channel":
+            if not re.fullmatch(r"-[1-9][0-9]{0,15}", value):
+                raise SponsorError("Введи отрицательный числовой ID группы или канала.")
             chat = await channel(bot, int(value))
             d = change(db, d, "goal", channel=chat.id)
         elif d["step"] == "goal":
@@ -210,6 +221,8 @@ async def reply(message, net, bot, manager):
             d = change(db, d, "style", goal=int(value))
         else:
             raise SkipHandler()
+    except SponsorError as exc:
+        return await message.answer(str(exc))
     except (ValueError, TelegramAPIError, TimeoutError):
         return await message.answer(
             "Проверь данные и права бота. " + STEPS.get(d["step"], "")
@@ -286,7 +299,7 @@ async def click(call, net, bot, manager):
                 "SELECT 1 FROM campaigns WHERE channel=? AND active", (d["channel"],)
             ).fetchone():
                 return await render(
-                    call.message, "Этот канал уже активен.", [], "sp:admin"
+                    call.message, "Этот чат уже активен.", [], "sp:admin"
                 )
             d = change(db, d, "saving")
             try:
@@ -323,6 +336,8 @@ async def click(call, net, bot, manager):
         else:
             raise ValueError()
         return await render(call.message, *screen(db, d), "sp:admin")
+    except SponsorError as exc:
+        return await render(call.message, str(exc), [], "sp:admin")
     except (ValueError, TelegramAPIError, TimeoutError, IndexError):
         return await render(
             call.message, "Проверь права бота и открой раздел заново.", [], "sp:admin"

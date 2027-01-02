@@ -96,3 +96,25 @@ class Referrals(unittest.IsolatedAsyncioTestCase):
             await referrals.share(self.db,bot,user,"demo_bot")
         self.assertIn("tg-emoji",bot.send_photo.await_args.kwargs["caption"])
         self.assertEqual(bot.send_photo.await_args.args[1],"file")
+
+    async def test_pending_referral_after_join_request(self):
+        import sponsors
+        with self.db:
+            self.db.execute("""INSERT INTO campaigns(channel,title,url,goal,requests)
+                VALUES(-1001,'Group','https://t.me/+example',100,1)""")
+        with (patch.object(Bot,"__call__",AsyncMock(return_value=NS(photo=[]))),
+              patch.object(Bot,"get_chat_member",AsyncMock()) as api,
+              patch.object(referrals,"photo",AsyncMock()) as notify):
+            api.return_value = NS(status="left")
+            await self.dispatch("/start ref_"+self.token)
+            await self.dispatch(self.db.execute("SELECT code FROM gate WHERE uid=22").fetchone()[0])
+            with self.db:
+                self.db.execute("INSERT INTO sponsor_requests VALUES(1,22)")
+            await self.dispatch("sp:check")
+            self.assertEqual(club.balance(self.db,11),0)
+            self.assertIn((id(self.db),22),sponsors.recent)
+            api.return_value = NS(status="member")
+            await self.dispatch("menu:home")
+            await self.dispatch("menu:home")
+            self.assertEqual(club.balance(self.db,11),2000)
+            notify.assert_awaited_once()

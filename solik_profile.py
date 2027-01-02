@@ -36,15 +36,17 @@ async def apply(bot, profile, db):
                 )
         except (TelegramAPIError, TimeoutError) as err:
             print("Solik descriptions unavailable", type(err).__name__, flush=True)
-    key = profile.id, "blue-nft-1"
+    key = profile.id, "transparent-nft-2"
     if db.execute(
         "SELECT 1 FROM sol_profile_updates WHERE bot=? AND version=?", key
     ).fetchone():
         return
     try:
-        with Image.open(Path(__file__).with_name("blue-avatar.jpg")) as photo:
+        with Image.open(Path(__file__).with_name("solik-transparent.png")) as photo:
             data = BytesIO()
-            photo.convert("RGB").save(data, format="JPEG", quality=94)
+            canvas = Image.new("RGB", photo.size, "#090a0d")
+            canvas.paste(photo, mask=photo.getchannel('A'))
+            canvas.save(data, format='JPEG', quality=94)
         for lang in ("", "ru"):
             await bot.set_my_name(name=NAME, language_code=lang)
         await bot.set_my_profile_photo(
@@ -58,3 +60,4 @@ async def apply(bot, profile, db):
     with db:
         db.execute("INSERT OR IGNORE INTO sol_profile_updates VALUES(?,?)", key)
     print("Solik profile updated", flush=True)
+

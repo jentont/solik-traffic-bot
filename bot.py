@@ -51,6 +51,8 @@ async def ordered_updates(handler, event, data):
 
 dp = Dispatcher()
 dp.update.outer_middleware(ordered_updates)
+import star_coins
+dp.message.outer_middleware(star_coins.receipts)
 dp.message.outer_middleware(referrals.capture)
 dp.inline_query.register(referrals.inline)
 dp.message.outer_middleware(captcha.guard)
@@ -211,7 +213,7 @@ async def track(event, net: Network):
 
 @dp.my_chat_member()
 async def membership(event, net: Network):
-    if event.chat.type=="channel":
+    if event.chat.type in ("channel", "group", "supergroup") and not mirrors.current.get():
         with net.db:
             if event.new_chat_member.status=="administrator":
                 net.db.execute("INSERT OR REPLACE INTO sponsor_channels VALUES(?,?)",(event.chat.id,event.chat.title))
@@ -220,7 +222,8 @@ async def membership(event, net: Network):
             else:
                 net.db.execute("DELETE FROM sponsor_channels WHERE channel=?",(event.chat.id,))
                 net.db.execute("UPDATE campaigns SET active=0 WHERE channel=?",(event.chat.id,))
-        return
+        if event.chat.type == "channel":
+            return
     if event.chat.type == "private":
         with net.db:
             net.db.execute("UPDATE audience SET blocked=? WHERE uid=?", (event.new_chat_member.status == "kicked", event.chat.id))
@@ -469,6 +472,7 @@ async def helpdesk(
     return await support.respond(message,net.db,bot,ref,body)
 
 
+dp.include_router(star_coins.router)
 dp.include_router(database.router)
 dp.include_router(support.router)
 dp.include_router(sponsor_admin.router)

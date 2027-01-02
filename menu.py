@@ -254,6 +254,8 @@ def menu(page, net, uid, username, owner=0, name="друг"):
             [club.key("Заработать S", "earn"), club.key("Мои NFT", "mine")],
             [key("Правила и возвраты", "terms"), key("Поддержка", "helpdesk")],
         ]
+    if page in ("home", "profile") and (username or "").lower() == "solikstarsbot":
+        rows.insert(2 if page == "home" else 0, [premium_button(text="Пополнить S за ⭐", callback_data="solstars:open")])
     if uid==owner and page=="connections":rows.append([premium_button(text="Зеркала",callback_data="child:list")])
     if uid==owner and hq.is_panel(page):
         rows.append([premium_button(text="Назад",callback_data="menu:panel" if page!="panel" else "adm:home"),premium_button(text="В админку",callback_data="adm:home")])
