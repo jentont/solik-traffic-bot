@@ -20,6 +20,7 @@ from icons import premium_button
 import operations
 from cards import show_card
 import asyncio
+from weakref import WeakValueDictionary
 import os
 
 from aiogram import Bot, Dispatcher
@@ -35,7 +36,20 @@ import games
 import club
 import contests, contest_bot
 
+_user_locks = WeakValueDictionary()
+
+
+async def ordered_updates(handler, event, data):
+    user = data.get("event_from_user")
+    if user is None:
+        return await handler(event, data)
+    lock = _user_locks.setdefault(user.id, asyncio.Lock())
+    async with lock:
+        return await handler(event, data)
+
+
 dp = Dispatcher()
+dp.update.outer_middleware(ordered_updates)
 dp.message.outer_middleware(captcha.guard)
 dp.callback_query.outer_middleware(captcha.guard)
 dp.message.outer_middleware(market_vault.protect_input)
@@ -537,7 +551,8 @@ async def main():
                 net=net,
                 manager=manager_id(),
                 username=profile.username,
-                handle_as_tasks=False,
+                handle_as_tasks=True,
+                tasks_concurrency_limit=32,
                 close_bot_session=False,
             )
         finally:

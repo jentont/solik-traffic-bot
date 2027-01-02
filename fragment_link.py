@@ -69,8 +69,8 @@ def instructions(db, uid, item, offer):
         "Открой Fragment со своего аккаунта. Выбери Connect TON → QR → Copy Link. "
         "Ответь на это сообщение своей ссылкой TON Connect в течение 10 минут.\n\n"
         f"{rich('ticket', '📝')} Формат: <code>tc://...</code>\n\n"
-        "Бот передаст ссылку MarketApp для подключения контракта аренды и зарезервирует S. "
-        "Сутки начнутся после проверки показа в твоём профиле."
+        "Бот передаст ссылку <a href=\"https://api.marketapp.org/docs/\">сервису аренды</a> для подключения контракта и зарезервирует S. "
+        "24 часа отсчитываются с начала аренды, даже если ты не отобразишь подарок в профиле."
     )
 
 
@@ -103,19 +103,24 @@ async def submit(db, message, owner):
                     pairing=fingerprint)
     try:
         result = await leased.api(address + "/tonconnect/", {"tonconnect_url": url}, db=db)
-        if result.get("status") in ("error", "failed") or result.get("error"):
+        status = str(result.get("status", "")).lower()
+        if status in ("error", "failed", "rejected") or result.get("error") or result.get("success") is False:
             raise leased.Refusal()
+        if status not in ("ok", "success", "connected", "confirmed", "ready") and result.get("success") is not True:
+            raise ValueError("Статус подключения требует сверки.")
+        club.finish(db, job, "issued")
     except leased.Refusal:
         club.finish(db, job, "cancel")
         raise ValueError("Подключение отклонено. S возвращены. Открой подарок заново.") from None
     except ValueError:
         await club.notify(message.bot, owner, f"Проверь статус заявки №{job} · /nftadmin")
         raise ValueError(f"Заявка №{job} на проверке. S в резерве. Повторять не нужно.") from None
+    until = db.execute("SELECT until FROM sol_jobs WHERE id=?", (job,)).fetchone()[0]
     await message.answer(
-        f"{club.title(slug)} · заявка №{job}\n\n"
+        f"{club.title(slug)} · аренда №{job} до {club.stamp(until)} МСК\n\n"
         "Открой Fragment → My Assets → Gifts. Сверь номер подарка и выбери "
-        "Display on Telegram для своего профиля. Ожидаем подтверждения показа.",
-        reply_markup=club.with_home([[club.key("Проверить показ", f"assigned:{job}")]]),
+        "Display on Telegram для своего профиля.",
+        reply_markup=club.with_home([[club.key("Мои NFT", "mine")]]),
     )
 
 
@@ -124,7 +129,8 @@ async def verify(db, bot, uid, job):
 
     row = db.execute(
         """SELECT p.slug FROM sol_jobs j JOIN sol_pool p ON p.id=j.item
-    WHERE j.uid=? AND j.id=? AND j.state='pending'""",
+    WHERE j.uid=? AND j.id=? AND j.state='pending'
+    AND NOT EXISTS(SELECT 1 FROM sol_connection_started WHERE job=j.id)""",
         (uid, job),
     ).fetchone()
     if not row:

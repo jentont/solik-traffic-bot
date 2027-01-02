@@ -50,19 +50,15 @@ class Lifecycle(unittest.IsolatedAsyncioTestCase):
                        "items": [{"name": "ton_addr"}]}
             return "tc://?" + urlencode({"v": "2", "id": char * 64, "r": json.dumps(request)})
 
-        with patch("leased.sync", AsyncMock()), patch("leased.api", AsyncMock(return_value={})) as api:
+        with patch("leased.sync", AsyncMock()), patch("leased.api", AsyncMock(return_value={"status":"ok"})) as api:
             fragment_link.remember(db, 11, 1, offer, bot.id, 7)
             msg.text = link("a")
             await fragment_link.submit(db, msg, 77)
             self.assertEqual(api.await_args.args[0], self.addr + "/tonconnect/")
             job, state, until = db.execute("SELECT id,state,until FROM sol_jobs").fetchone()
-            self.assertEqual((state, until), ("pending", None))
-            bot.get_user_gifts.return_value = SimpleNamespace(gifts=[], next_offset=None)
-            with self.assertRaises(ValueError):
-                await fragment_link.verify(db, bot, 11, job)
-            gift = SimpleNamespace(gift=SimpleNamespace(name=self.slug))
-            bot.get_user_gifts.return_value.gifts = [gift]
-            await fragment_link.verify(db, bot, 11, job)
+            self.assertEqual(state, "active")
+            self.assertTrue(until)
+            bot.get_user_gifts.assert_not_awaited()
             self.assertAlmostEqual(db.execute("SELECT until FROM sol_jobs").fetchone()[0],
                                    time.time() + 86400, delta=2)
             club.setup(db)
@@ -83,9 +79,45 @@ class Lifecycle(unittest.IsolatedAsyncioTestCase):
             second = db.execute("SELECT id FROM sol_jobs WHERE uid=22").fetchone()[0]
             with self.assertRaises(ValueError):
                 await fragment_link.verify(db, bot, 11, second)
-            await fragment_link.verify(db, bot, 22, second)
+            self.assertNotEqual(second, job)
             self.assertEqual(db.execute("SELECT uid FROM sol_jobs WHERE state='active'").fetchall(), [(22,)])
-            bot.get_user_gifts.assert_awaited_with(user_id=22, offset="", limit=100)
+            bot.get_user_gifts.assert_not_awaited()
+
+    async def test_launch_contention(self):
+        db = self.db
+        leased.apply_snapshot(db, [(self.slug, self.addr, self.now + 30 * 86400, True)])
+        leased.enable(db, [1])
+        users = range(1000, 2200)
+        with db:
+            db.executemany("INSERT INTO sol_points(ref,uid,delta) VALUES(?,?,4000)",
+                           [(str(uid),uid) for uid in users])
+        ready = asyncio.Event()
+
+        async def submit(uid):
+            token, cost = club.confirmation(db, uid, 1, "web")
+            await ready.wait()
+            item, slug, cost, seconds, origin, addr = club.consume(db, uid, token)
+            with self.assertRaises(ValueError):
+                club.consume(db, uid, token)
+            try:
+                return club.book(db, uid, item, "rent", cost, offer=(slug,cost,seconds,addr),
+                                 pairing=str(uid).encode())
+            except ValueError as exc:
+                self.assertIn("занят", str(exc))
+                return None
+
+        tasks = [asyncio.create_task(submit(uid)) for uid in users]
+        await asyncio.sleep(0)
+        ready.set()
+        jobs = [job for job in await asyncio.gather(*tasks) if job]
+        self.assertEqual(len(jobs), 1)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM sol_pairings").fetchone()[0], 1)
+        self.assertEqual(db.execute("SELECT SUM(delta) FROM sol_points WHERE ref LIKE 'hold:%'").fetchone()[0], -2000)
+        started = db.execute("SELECT started FROM sol_connection_started").fetchone()[0]
+        club.finish(db, jobs[0], "issued")
+        self.assertEqual(db.execute("SELECT until FROM sol_jobs").fetchone()[0], started + 86400)
+        with self.assertRaises(ValueError):
+            club.finish(db, jobs[0], "issued")
 
     async def test_daily_rotation(self):
         db = self.db

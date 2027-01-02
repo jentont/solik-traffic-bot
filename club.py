@@ -33,6 +33,9 @@ def setup(db):
     token TEXT PRIMARY KEY, uid INTEGER, item INTEGER, slug TEXT, cost INTEGER,
     term INTEGER, deadline INTEGER, origin TEXT, address TEXT);
  CREATE INDEX IF NOT EXISTS sol_confirm_until ON sol_confirmations(deadline);
+ CREATE INDEX IF NOT EXISTS sol_confirm_user ON sol_confirmations(uid,origin);
+ CREATE TABLE IF NOT EXISTS sol_connection_started(
+    job INTEGER PRIMARY KEY, started INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS sol_people(uid INTEGER PRIMARY KEY,invite TEXT UNIQUE,watch INTEGER DEFAULT 0);
  CREATE TABLE IF NOT EXISTS sol_points(ref TEXT PRIMARY KEY,uid INTEGER,delta INTEGER,at INTEGER DEFAULT(unixepoch()));
  CREATE INDEX IF NOT EXISTS sol_bal ON sol_points(uid);
@@ -41,6 +44,7 @@ def setup(db):
  CREATE UNIQUE INDEX IF NOT EXISTS sol_lock ON sol_jobs(item) WHERE state IN ('pending','active','sold','verify');
  CREATE TABLE IF NOT EXISTS sol_alerts(job INTEGER,uid INTEGER,PRIMARY KEY(job,uid));
  CREATE INDEX IF NOT EXISTS sol_jobs_due ON sol_jobs(state,until);
+ CREATE INDEX IF NOT EXISTS sol_jobs_item ON sol_jobs(item);
  CREATE INDEX IF NOT EXISTS sol_jobs_person ON sol_jobs(uid,id);
  CREATE TABLE IF NOT EXISTS sol_video(id INTEGER PRIMARY KEY,uid INTEGER,url TEXT UNIQUE,award INTEGER);
  CREATE TABLE IF NOT EXISTS sol_pay(ref TEXT PRIMARY KEY,uid INTEGER,months INTEGER,price INTEGER,state TEXT,charge TEXT UNIQUE);
@@ -144,7 +148,7 @@ def book(db, u, item, kind, amount, *, offer=None, pairing=None):
             ).rowcount:
                 raise ValueError("Ссылка уже использована. Выбери подарок и создай новую ссылку.")
             db.execute(
-                "INSERT INTO fragment_checks VALUES(?,unixepoch()+20,unixepoch()+300)",
+                "INSERT INTO sol_connection_started VALUES(?,unixepoch())",
                 (cur.lastrowid,),
             )
         db.execute("INSERT INTO sol_rental_terms VALUES(?,?)", (cur.lastrowid, leased.TERM))
@@ -167,6 +171,7 @@ def finish(db, job, action):
         u, item, k, cost, state = r
         saved = db.execute("SELECT seconds FROM sol_rental_terms WHERE job=?", (job,)).fetchone()
         seconds = saved[0] if saved else 300  # Reservations created before daily rentals.
+        start = db.execute("SELECT started FROM sol_connection_started WHERE job=?", (job,)).fetchone()
         if state == "pending" and action == "cancel":
             db.execute(
                 "INSERT INTO sol_points(ref,uid,delta) VALUES(?,?,?)",
@@ -182,9 +187,10 @@ def finish(db, job, action):
             status = "ended"
         else:
             raise ValueError("Проверь статус заявки.")
+        began = start[0] if start else int(time.time())
         db.execute(
             "UPDATE sol_jobs SET state=?,until=? WHERE id=?",
-            (status, int(time.time()) + seconds if status == "active" else None, job),
+            (status, began + seconds if status == "active" else None, job),
         )
         if status in ("ended", "cancelled"):
             db.execute(
@@ -377,7 +383,7 @@ def lot(db, u, item, source="group", *, owner=None):
     rate=pricing.rate(db,item)
     text = (
         f"<b>{title(slug)}</b>\nТвой баланс: {points(balance(db, u))} S\nЦена: {points(rate)} S\n\n"
-        "Срок аренды начнётся после подтверждения показа подарка."
+        "Сутки отсчитываются с начала аренды, даже если ты покажешь подарок позже."
     )
     rows = [[premium_button(text="Посмотреть NFT", url="https://t.me/nft/" + slug)]]
     rows.append([key(f"Арендовать · {points(rate)} S / {duration()}", f"rent:{item}:{rate}:{leased.TERM}", True)])
@@ -540,10 +546,11 @@ async def commands(message, command, net, manager, username, bot):
                 ).fetchone()
             ):
                 await leased.sync(db)
-            if a == "issued" and db.execute(
-                "SELECT 1 FROM sol_pairings WHERE job=?", (int(i),)
+            if a in ("issued", "cancel") and db.execute(
+                "SELECT 1 FROM sol_connection_started WHERE job=? AND started>unixepoch()-60",
+                (int(i),),
             ).fetchone():
-                raise ValueError("Для Fragment требуется проверка показа.")
+                raise ValueError("Подключение ещё обрабатывается.")
             finish(db, int(i), a)
         else:
             return
