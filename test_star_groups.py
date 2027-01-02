@@ -61,8 +61,14 @@ class Flow(unittest.IsolatedAsyncioTestCase):
         call.message.chat.id=call.from_user.id=22
         call.data="solstars:open"
         await sc.choose(call,bot,self.net)
-        self.assertEqual(len(call.message.answer.await_args.kwargs["reply_markup"].inline_keyboard),5)
+        rows = call.message.edit_media.await_args.kwargs["reply_markup"].inline_keyboard
+        self.assertEqual(len(rows),6)
+        self.assertEqual(rows[-2][0].style,"primary")
+        self.assertEqual(rows[-2][0].callback_data,"solstars:custom")
         call.data="solstars:1"
+        await sc.choose(call,bot,self.net)
+        bot.send_invoice.assert_not_awaited()
+        call.data=call.message.edit_media.await_args.kwargs["reply_markup"].inline_keyboard[0][0].callback_data
         await sc.choose(call,bot,self.net)
         self.assertEqual(bot.send_invoice.await_args.kwargs["prices"][0].amount,1)
         for page in ("home","profile"):
@@ -102,3 +108,39 @@ class Flow(unittest.IsolatedAsyncioTestCase):
             await admin.reply(msg,self.net,bot,1)
         d=admin.draft(self.db,1)
         self.assertEqual((d["channel"],d["step"],d["url"]),(-100123,"goal","https://t.me/+ExampleLink"))
+
+    async def test_custom_dispatch(self):
+        import icons
+        user = dict(id=1,is_bot=False,first_name="Owner")
+        msg = dict(message_id=7,date=1,chat={"id":1,"type":"private"},**{"from":user})
+        async def click(data):
+            await self.dispatch(callback_query=dict(id="q",chat_instance="t",data=data,message=msg,**{"from":user}))
+        with patch.object(Bot,"__call__",AsyncMock(return_value=True)) as api, patch.dict(icons.SILVER,{"coin":"123","star":"456"}):
+            await click("solstars:open")
+            card=api.await_args.args[0]
+            self.assertIn('emoji-id="123"',card.caption)
+            self.assertEqual(card.reply_markup.inline_keyboard[-2][0].icon_custom_emoji_id,"456")
+            await click("solstars:custom")
+            await self.dispatch(message=dict(msg,text="0"))
+            self.assertIn("целое",api.await_args.args[0].text)
+            await self.dispatch(message=dict(msg,text="17"))
+            card=api.await_args.args[0]
+            self.assertIn("4 250 S",card.caption)
+            self.assertEqual(card.reply_markup.inline_keyboard[0][0].icon_custom_emoji_id,"123")
+            self.assertEqual(self.db.execute("SELECT COUNT(*) FROM sol_star_orders").fetchone()[0],0)
+            await click(card.reply_markup.inline_keyboard[0][0].callback_data)
+            self.assertEqual(api.await_args.args[0].prices[0].amount,17)
+            self.assertEqual(club.balance(self.db,1),0)
+            await click("solstars:custom")
+            await click("solstars:open")
+            ctx=dp.fsm.get_context(bot=self.bot,chat_id=1,user_id=1)
+            self.assertIsNone(await ctx.get_state())
+
+    def test_bad_amount(self):
+        for value in ("-1","1.5","", "0", "10001","9"*5000,"+5"," 2"):
+            self.assertFalse(sc.valid(value))
+        for value in (1,17,10000):
+            self.assertTrue(sc.valid(str(value)))
+        for value in (True, 1.5, 0, -4, 10001):
+            with self.assertRaises(ValueError):
+                sc.order(self.db,1,1,value)

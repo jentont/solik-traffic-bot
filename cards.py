@@ -55,8 +55,8 @@ async def show_card(message, art, text, keyboard, mode=None, *, edit=False, gift
                 return
             cache.pop(key, None)
     # Telegram displays silent H.264 as a looping GIF via sendAnimation.
-    motion = path.with_name("solutions-home.mp4")
-    animated = art == "blue-home" and motion.is_file()
+    motion = path.with_name("solutions-home.mp4" if art == "blue-home" else "solutions-topup.mp4")
+    animated = art in ("blue-home", "solutions-topup") and motion.is_file()
     cache_key=(mirrors.current.get(),path)
     photo = path.is_file() and len(text.encode("utf-16-le")) <= 1900
     basic_text = re.sub(r"</?tg-emoji\b[^>]*>", "", text) if mode == "HTML" else text

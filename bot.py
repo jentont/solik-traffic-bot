@@ -53,6 +53,7 @@ dp = Dispatcher()
 dp.update.outer_middleware(ordered_updates)
 import star_coins
 dp.message.outer_middleware(star_coins.receipts)
+dp.callback_query.outer_middleware(star_coins.leave_amount)
 dp.message.outer_middleware(referrals.capture)
 dp.inline_query.register(referrals.inline)
 dp.message.outer_middleware(captcha.guard)

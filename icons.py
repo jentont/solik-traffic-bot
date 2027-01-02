@@ -154,6 +154,12 @@ def premium_button(*, text, callback_data=None, url=None):
         "Как отобразить подарок?": "support",
         "Подключить Fragment": "nft",
     }.get(text, symbol)
+    if tab.startswith("solstars:"):
+        symbol, icon = ("star", "star") if tab == "solstars:custom" else ("wallet", "star")
+        if tab.startswith("solstars:pay:"):
+            symbol = "coin"
+        if text == "Назад":
+            symbol, icon = "reply", "arrow_left"
     if tab=="club:choose:list":icon="gift"
     if tab=="club:choose:handles":icon="users"
     if text in ("Назад","В админку"):symbol="reply" if text=="Назад" else "settings"
