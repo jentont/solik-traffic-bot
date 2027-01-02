@@ -69,7 +69,7 @@ async def start(message, manager):
 
 examples = {
     "credit": "Введи Telegram ID и сумму S через пробел. Например, 123456789 500.",
-    "tariff": "Введи параметр и значение. low 2000 · high 3000 · threshold 10 · missing 3000. Коллекция c:PlushPepe 50000, модель m:PlushPepe:Rare 60000. Цена 0 убирает исключение.",
+    "tariff": "Введи параметр и значение. low 2000 · high 3000 · threshold 10 · missing 3000. Коллекция c:PlushPepe 50000, модель m:PlushPepe:Rare 60000. Экземпляр n:SwissWatch-21652 10000. Цена 0 убирает исключение.",
     "nftadd": "Название и номер подарка · PlushPepe-123",
     "nftremove": "Номер лота · 12",
     "nftopen": "Номера лотов · 2 3 или all",

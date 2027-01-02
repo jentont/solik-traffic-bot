@@ -15,6 +15,16 @@ def setup(db):
     db.executescript("""
  CREATE TABLE IF NOT EXISTS tariffs(code TEXT PRIMARY KEY,value INTEGER);
  INSERT OR IGNORE INTO tariffs VALUES('low',2000),('high',3000),('missing',3000),('threshold',10000000000),('name',3000),('c:plushpepe',50000);
+ INSERT OR IGNORE INTO tariffs(code,value) VALUES
+    ('n:swisswatch-21652',10000),
+    ('n:mightyarm-1994',15000),
+    ('n:mightyarm-656',15000),
+    ('n:vintagecigar-12164',15000),
+    ('n:durovscap-4281',20000),
+    ('n:witchhat-64844',7500),
+    ('n:icecream-230172',7500),
+    ('n:victorymedal-89347',7500),
+    ('c:stellarrocket',3000);
  CREATE TABLE IF NOT EXISTS quotes_s(item INTEGER PRIMARY KEY,model TEXT,floor INTEGER,checked INTEGER);
  CREATE TABLE IF NOT EXISTS fragment_rates(uid INTEGER PRIMARY KEY,cost INTEGER);
  """)
@@ -28,7 +38,7 @@ def evaluate(cfg, slug, model="", floor=None):
     if slug.startswith("@"):
         return cfg["name"]
     c = norm(slug.split("-")[0])
-    for key in ("m:" + c + ":" + norm(model), "c:" + c):
+    for key in ("n:" + slug.lower(), "m:" + c + ":" + norm(model), "c:" + c):
         if key in cfg:
             return cfg[key]
     if not floor:
@@ -53,7 +63,11 @@ def rate(db, item: int) -> int:
 
 def set_price(db, raw: str):
     key, value = raw.strip().rsplit(maxsplit=1)
-    if key.startswith(("m:", "c:")):
+    if key.startswith("n:"):
+        if not re.fullmatch(r"n:[A-Za-z]+-[1-9][0-9]{0,10}", key):
+            raise ValueError()
+        key = key.lower()
+    elif key.startswith(("m:", "c:")):
         parts = key.split(":")
         if len(parts) != (3 if parts[0] == "m" else 2) or not all(
             norm(x) for x in parts[1:]

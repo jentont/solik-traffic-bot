@@ -53,6 +53,30 @@ class Upgrade(unittest.TestCase):
         pricing.setup(self.db)
         self.assertEqual(pricing.evaluate(pricing.config(self.db), "PlushPepe-1"), 3000)
 
+    def test_daily_editions(self):
+        import pricing
+        import free_app
+
+        rates = {
+            "SwissWatch-21652": 10000, "MightyArm-1994": 15000,
+            "MightyArm-656": 15000, "VintageCigar-12164": 15000,
+            "DurovsCap-4281": 20000, "WitchHat-64844": 7500,
+            "IceCream-230172": 7500, "VictoryMedal-89347": 7500,
+            "StellarRocket-1": 3000, "IceCream-230173": 2000,
+        }
+        with self.db:
+            for i, slug in enumerate(rates, 1):
+                self.db.execute("INSERT INTO sol_pool VALUES(?,?,0)", (i,slug))
+                self.db.execute("INSERT INTO quotes_s VALUES(?,'A',1,unixepoch())", (i,))
+        pricing.set_price(self.db, "m:SwissWatch:A 9999")
+        catalog = free_app.catalog(self.db, 1)["items"]
+        self.assertEqual({x["slug"]:x["cost"] for x in catalog}, rates)
+        for x in catalog:
+            self.assertEqual(pricing.rate(self.db,x["id"]), rates[x["slug"]])
+        pricing.set_price(self.db,"n:SwissWatch-21652 0")
+        pricing.setup(self.db)
+        self.assertEqual(pricing.rate(self.db,1),9999)
+
     def test_rates(self):
         import pricing as p, free_app
 
