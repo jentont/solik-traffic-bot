@@ -68,6 +68,8 @@ def book(db, u, item, kind, amount):
         row = db.execute(
             "SELECT sale,slug FROM sol_pool WHERE id=?", (item,)
         ).fetchone()
+        if row and row[1].startswith("@"):
+            raise ValueError("Доступны только NFT-подарки.")
         source = leased.lease(db, item)
         if source and (kind != "rent" or not leased.eligible(source)):
             raise ValueError("Недостаточно времени для аренды.")
@@ -168,10 +170,10 @@ def inventory(db):
         SELECT p.id,slug,sale,state,until FROM sol_pool p
         LEFT JOIN sol_jobs j ON j.item=p.id AND state IN ('pending','active','verify','sold')
         LEFT JOIN sol_leases l ON l.item=p.id
-        WHERE sale>=0 AND NOT EXISTS(SELECT 1 FROM sol_paid_nft x WHERE x.address=l.address AND x.until>unixepoch()) AND (state IS NULL OR state!='sold')
-        AND (l.item IS NULL OR (l.available=1 AND l.expires>=unixepoch()+86520 AND l.checked>=unixepoch()-1800))
+        WHERE sale>=0 AND p.slug NOT LIKE '@%' AND NOT EXISTS(SELECT 1 FROM sol_paid_nft x WHERE x.address=l.address AND x.until>unixepoch()) AND (state IS NULL OR state!='sold')
+        AND (l.item IS NULL OR (l.available=1 AND l.expires>=unixepoch()+? AND l.checked>=unixepoch()-1800))
         ORDER BY state IS NOT NULL, slug COLLATE NOCASE
-    """).fetchall()
+    """, (leased.TERM + leased.BUFFER,)).fetchall()
 
 
 def pager(rows, count, offset, size, route):
@@ -236,16 +238,16 @@ def models(db,u,item,offset=0):
     return "Выбери модель",rows+[[key("Все коллекции","list")]]
 
 def gifts(db, u, mode, term="", offset=0):
-    items = [r for r in inventory(db) if r[1].startswith("@") == (mode == "handles")]
+    if mode == "handles":
+        return catalog(db, u)
+    items = inventory(db)
     back = "list"
     route = mode + ":" + term
-    if mode == "handles":
-        label = "Юзернеймы"
-    elif mode in ("group","model"):
+    if mode in ("group","model"):
         ref = db.execute(
             "SELECT slug FROM sol_pool WHERE id=?", (int(term),)
         ).fetchone()
-        if not ref:
+        if not ref or ref[0].startswith("@"):
             raise ValueError("Открой каталог заново.")
         label = title(ref[0]).split(" #")[0]
         items = [
@@ -264,9 +266,7 @@ def gifts(db, u, mode, term="", offset=0):
         items = [r for r in items if term in normalize(r[1])]
         label = f"Поиск · {term}"
     text = f"<b>{label}</b>\nТвой баланс: {points(balance(db, u))} S\n"
-    text += (
-        f"Аренда @имени на 5 минут · {points(pricing.config(db)['name'])} S" if mode=="handles" else "Цена за 5 минут указана на кнопке"
-    )
+    text += "Цена за 5 минут указана на кнопке"
     rows = []
     for i, slug, sale, state, end in items[offset : offset + 6]:
         if state:
@@ -286,18 +286,9 @@ def gifts(db, u, mode, term="", offset=0):
                     ))
                 ]
             )
-    if mode=="handles":
-        text+="\nПодключи Fragment, назначь @имя и подтверди назначение. С этого момента идут 5 минут. Снятие имени проверяет владелец."
-        if not any(not r[3] for r in items):
-            rows.append([key("Сообщить, когда освободится","watch:1")])
-    if not items and mode == "handles":
-        text += "\n\nСвободных юзернеймов пока нет."
-    elif not items:
+    if not items:
         text += "\n\nНичего не нашлось. Попробуй другое название."
     pager(rows, len(items), offset, 6, route)
-    if mode == "handles":
-        rows.append([key("Все коллекции", "list"), key("Заработать S", "earn")])
-        return text, rows
     rows.append(
         [key("Поиск по названию", "find:list")]
     )
@@ -319,20 +310,17 @@ def lot(db, u, item, source="group", *, owner=None):
     slug = r[1]
     rate=pricing.rate(db,item)
     if leased.lease(db, item):
-        handle = slug.startswith("@")
         details = (
-            "Подключи Fragment, назначь имя своему профилю и нажми «Проверить назначение». После проверки начнутся 5 минут. Снятие имени проверяет владелец."
-            if handle
-            else f'<a href="https://t.me/nft/{slug}">Посмотреть подарок</a>\n\nПодключи Telegram и нажми «Арендовать» или выбери Connect TON для настройки через Fragment.\n\nПосле окончания владелец проверит снятие показа.'
+            f'<a href="https://t.me/nft/{slug}">Посмотреть подарок</a>\n\nПодключи Telegram и нажми «Арендовать» или выбери Connect TON для настройки через Fragment.\n\nПосле окончания владелец проверит снятие показа.'
         )
-        rows = [] if handle else [[key("Подключить Telegram", f"link:{item}")],
+        rows = [[key("Подключить Telegram", f"link:{item}")],
                                   [key("Через Fragment · Connect TON", f"fragment:{item}:{leased.TERM}")]]
         rows.append(
-            [gift_button(db,item,key(f"Арендовать · {points(rate)} S / 5 мин", f"fragment:{item}:{leased.TERM}" if handle else f"rent:{item}:{rate}:{leased.TERM}", True))]
+            [gift_button(db,item,key(f"Арендовать · {points(rate)} S / 5 мин", f"rent:{item}:{rate}:{leased.TERM}", True))]
         )
         rows.append(
             [
-                key("К списку", "handles" if handle else f"group:{item}"),
+                key("К списку", f"group:{item}"),
                 key("Заработать S", "earn"),
             ]
         )
@@ -413,9 +401,8 @@ async def commands(message, command, net, manager, username, bot):
         if cmd in ("import", "nftsync"):
             n = await leased.sync(db)
             free = [row for row in inventory(db) if not row[3]]
-            names = sum(row[1].startswith("@") for row in free)
             text = (f"Найдено аренд · {n}\n"
-                    f"В каталоге свободно · подарков {len(free)-names}, юзернеймов {names}\n")
+                    f"В каталоге свободно · подарков {len(free)}\n")
             if not n:
                 text += "Проверь, что ключ сервиса аренды в «Подключениях» создан для кошелька с арендой.\n"
             entries = db.execute("SELECT COUNT(*) FROM sol_points WHERE uid=?", (u,)).fetchone()[0]
@@ -551,7 +538,6 @@ def with_home(rows):
 PROMPTS = {
     "list": "Пришли название или номер подарка в ответ на это сообщение.",
     "market": "Пришли название подарка из каталога в ответ на это сообщение.",
-    "names": "Пришли юзернейм или его часть из каталога в ответ на это сообщение.",
 }
 _searches = {}
 
@@ -560,17 +546,6 @@ _searches = {}
 async def cancel_search(message):
     _searches.pop(message.from_user.id,None)
     await message.answer("Поиск отменён.",reply_markup=with_home([]))
-
-def free_menu(mode=""):
-    if not mode:
-        return rich("nft","💎")+" <b>Бесплатные NFT</b>\n<blockquote>Что хочешь взять на 5 минут?</blockquote>", [[key("NFT","choose:list"),key("NFT USERNAME","choose:handles")]]
-    import rent_app,mirrors
-    from aiogram.types import InlineKeyboardButton,WebAppInfo
-    rows=[]
-    if rent_app.origin().startswith("https://"):
-        rows.append([InlineKeyboardButton(text="Открыть в мини-апп",web_app=WebAppInfo(url=rent_app.origin()+"/free/?kind="+mode+"&bot="+str(mirrors.current.get() or "")))])
-    rows.extend([[key("Выбрать здесь",mode)],[key("Назад","free")]])
-    return (rich("handle","📧")+" <b>Юзернеймы · 5 минут</b>" if mode=="handles" else rich("gift","🎁")+" <b>Подарки · 5 минут</b>"),rows
 
 def search_reply(message):
     entry = _searches.get(message.from_user.id)
@@ -634,10 +609,8 @@ async def click(call, net, bot, username, manager):
                     db.execute("DELETE FROM sol_alerts WHERE uid=?", (u,))
         if a in ("watch", "list"):
             text, rows = catalog(db, u, int(v[0]) if a == "list" and v else 0)
-        elif a in ("free","choose"):
-            text,rows=free_menu(v[0] if a=="choose" else "")
-        elif a=="offline":
-            raise ValueError("Веб-каталог ещё не подключён.")
+        elif a in ("free","choose","handles","offline"):
+            text, rows = catalog(db, u)
         elif a == "rental":
             text, rows = rental()
         elif a == "find" and v and v[0] in PROMPTS:
@@ -646,9 +619,7 @@ async def click(call, net, bot, username, manager):
             prompt = await call.message.answer(
                 PROMPTS[v[0]]+" Для отмены нажми /cancel.",
                 reply_markup=ForceReply(
-                    input_field_placeholder="@username"
-                    if v[0] == "names"
-                    else "Например, Lol Pop"
+                    input_field_placeholder="Например, Lol Pop"
                 ),
             )
             if len(_searches) >= 4096:
@@ -662,7 +633,7 @@ async def click(call, net, bot, username, manager):
             text, rows = await market(kind, v, a == "flt", db=db)
         elif a=="models":
             text,rows=models(db,u,int(v[0]),int(v[1]) if len(v)>1 else 0)
-        elif a in ("group", "results", "handles","model"):
+        elif a in ("group", "results","model"):
             text, rows = gifts(
                 db, u, a, v[0] if v else "", int(v[1]) if len(v) > 1 else 0
             )

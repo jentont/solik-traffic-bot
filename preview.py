@@ -24,9 +24,6 @@ def demo_club(db,reverse):
         ("TamaGadget-26", 0), ("WhipCupcake-91", 170000), ("LolPop-240", 0),
     ]
     db.executemany("INSERT INTO sol_pool(slug,sale) VALUES(?,?)",samples)
-    leased.apply_snapshot(db,[(name,chr(i+65)*48,int(time.time())+30*86400,True) for i,name in enumerate(["@frost_demo","@solik_demo","@star_demo"])])
-    ids=[row[0] for row in db.execute("SELECT item FROM sol_leases")]
-    leased.enable(db,ids)
     views = {}
     def add(route, view):
         text, rows = view
@@ -34,12 +31,7 @@ def demo_club(db,reverse):
             [[k.text, k.callback_data or "club:external",reverse.get(k.icon_custom_emoji_id),k.style]
               for k in row] for row in rows
         ]]
-    add("free",club.free_menu())
-    for route in ["list","handles"]:add("choose:"+route,club.free_menu(route))
-    add("rental", rentals.rental())
-    add("handles",club.gifts(db,3,"handles"))
-    for i in ids:
-        add(f"lot:{i}:group",club.lot(db,3,i))
+    add("free",club.catalog(db,3))
     for watch in (0,1):
         db.execute("UPDATE sol_people SET watch=? WHERE uid=3",(watch,))
         add(f"list{watch}",club.catalog(db,3))
@@ -47,17 +39,6 @@ def demo_club(db,reverse):
         add(f"models:{i}",club.models(db,3,i))
         add(f"group:{i}",club.gifts(db,3,"group",str(i)))
         add(f"lot:{i}:group",club.lot(db,3,i))
-    for kind in rentals.CATEGORIES:
-        names = ["@solstice","@polaris","@silver","@winter","@snowdrop","@frost","@northern","@comet"] if kind=="names" else [club.title(slug) for slug,_ in samples]
-        batch=rentals.Batch(kind, items=[
-            rentals.Offer(name,"x"*48, (i+1)*12000000, 1 if i%3 else 3, [7,14,30,90][i%4])
-            for i,name in enumerate(names)
-        ])
-        for days in rentals.DURATIONS:
-            for page in [0,1]:
-                route=f"{kind}:{days}:{page}:{kind}:"
-                add(route,rentals.listing(kind,batch,days,page))
-                add("flt:"+route,rentals.durations(kind,route.split(":")[1:]))
     return views
 
 

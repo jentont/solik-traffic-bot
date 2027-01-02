@@ -166,8 +166,16 @@ class Sponsors(unittest.IsolatedAsyncioTestCase):
         c = sponsors.active(self.db)[-1]
         self.assertEqual((c["channel"], c["goal"], c["style"]), (-123, 1000, "success"))
 
-    def test_logos(self):
-        with patch.dict(icons.SILVER, nft="1", handle="2"):
-            self.assertEqual(
-                [x.icon_custom_emoji_id for x in club.free_menu()[1][0]], ["1", "2"]
-            )
+    def test_gift_only(self):
+        with self.db:
+            item = self.db.execute("INSERT INTO sol_pool(slug,sale) VALUES('@oldname',0)").lastrowid
+            self.db.execute("INSERT INTO sol_pool(slug,sale) VALUES('LolPop-123',0)")
+        text, rows = club.catalog(self.db, 2)
+        self.assertIn("Lol Pop", str(rows))
+        self.assertNotIn("@oldname", str(rows))
+        self.assertTrue(all(b.web_app is None for row in rows for b in row))
+        self.assertEqual(club.gifts(self.db, 2, "handles")[0], text)
+        with self.assertRaises(ValueError):
+            club.book(self.db, 2, item, "rent", 3000)
+        with self.assertRaises(ValueError):
+            club.lot(self.db, 2, item)

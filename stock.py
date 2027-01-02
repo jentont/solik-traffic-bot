@@ -2,7 +2,7 @@
 
 import asyncio, time, secrets, logging
 from decimal import Decimal
-from aiogram.types import InlineKeyboardButton as Button, WebAppInfo
+from aiogram.types import InlineKeyboardButton as Button
 import leased, connections, market_vault
 
 TERM = 30 * 86400
@@ -106,7 +106,6 @@ def button(label, action):
 
 
 async def panel(db, owner, page):
-    import rent_app
 
     text = "<b>Аренда NFT · пополнение каталога</b>\n30 дней · до 0,01 TON/сутки до скидки · строго −50 %\n"
     rows = []
@@ -163,28 +162,7 @@ async def panel(db, owner, page):
             if offers:
                 total = sum(r * 15 + ADVANCE for _, _, r in offers)
                 text += f"\n\n<b>К переводу {ton(total)} TON</b> с авансом. Резерв на комиссию кошелька {ton(BUFFER * len(offers))} TON. Проверь итог перед подписью."
-                if (
-                    rent_app.origin().startswith("https://")
-                    and connections.settings(db)[1]
-                ):
-                    rows.append(
-                        [
-                            Button(
-                                text="Проверить в кошельке",
-                                style="success",
-                                web_app=WebAppInfo(
-                                    url=rent_app.origin()
-                                    + "/rent/stock.html?ref="
-                                    + batch
-                                ),
-                            )
-                        ]
-                    )
-                else:
-                    text += "\nВыбери срок 30 дней и проверь скидку. Для общей подписи нужны RENT_ORIGIN и /tonaddress."
-                    rows.append(
-                        [button("Открыть лоты", ":links:" + batch)]
-                    )
+                rows.append([button("Открыть лоты", ":links:" + batch)])
             else:
                 text += (
                     "\nНет подтверждённых лотов в бюджете со скидкой 50 % на 30 дней."

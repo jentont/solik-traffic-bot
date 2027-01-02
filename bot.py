@@ -267,7 +267,7 @@ async def handle(
                 )
                 return
             if availability.FREE_ONLY and cmd == "start" and args in ("rent","premium","stars","free"):
-                text,rows=club.free_menu()
+                text,rows=club.catalog(net.db, message.from_user.id)
                 return await show_card(message,"solik",text,club.with_home(rows),"HTML")
             if cmd=="start" and args=="rent":
                 text,rows=club.rental()
@@ -520,7 +520,7 @@ async def main():
             except asyncio.TimeoutError:
                 print("Emoji check timed out", flush=True)
             await startup_silver(bot, profile.username)
-        portal=await rent_app.start(net,bot,manager_id())
+        rent_app.setup(net.db)  # Keep historical rental orders without starting the web server.
         mirror_worker=asyncio.create_task(mirrors.worker(bot,net,manager_id(),dp))
         mailing = asyncio.create_task(audience.worker(bot, net.db, manager_id()))
         import stock
@@ -563,8 +563,6 @@ async def main():
                 mailing,
                 return_exceptions=True,
             )
-            if portal:
-                await portal.cleanup()
             if hasattr(net,"rentdb"):
                 net.rentdb.close()
             net.db.close()

@@ -79,7 +79,7 @@ def margin(db) -> str:
 
 def lots(db, page):
     rows = db.execute(
-        """SELECT p.id,slug,sale,j.state FROM sol_pool p LEFT JOIN sol_jobs j ON j.item=p.id AND j.state IN ('active','sold','verify','pending') ORDER BY p.id LIMIT 9 OFFSET ?""",
+        """SELECT p.id,slug,sale,j.state FROM sol_pool p LEFT JOIN sol_jobs j ON j.item=p.id AND j.state IN ('active','sold','verify','pending') WHERE p.slug NOT LIKE '@%' ORDER BY p.id LIMIT 9 OFFSET ?""",
         (page * 8,),
     ).fetchall()
     lines = []

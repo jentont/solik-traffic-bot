@@ -145,8 +145,11 @@ class Lifecycle(unittest.IsolatedAsyncioTestCase):
         leased.apply_snapshot(
             db, [("@solik_test", self.addr, self.now + stock.TERM, True)]
         )
-        leased.enable(db, [1])
-        job = club.book(db, 11, 1, "rent", 3000)
+        with self.assertRaises(ValueError):
+            leased.enable(db, [1])
+        # A request created before username rentals were paused can still be resolved.
+        with db:
+            job = db.execute("INSERT INTO sol_jobs(uid,item,kind,cost,state) VALUES(11,1,'rent',3000,'pending')").lastrowid
         bot = AsyncMock()
         bot.get_chat.return_value = SimpleNamespace(
             username="other", active_usernames=[]

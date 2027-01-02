@@ -186,6 +186,8 @@ def eligible(row, buffer=BUFFER):
 def enable(db, ids):
     with db:
         for i in ids:
+            if db.execute("SELECT 1 FROM sol_pool WHERE id=? AND slug LIKE '@%'", (i,)).fetchone():
+                raise ValueError("Доступны только NFT-подарки.")
             if not eligible(lease(db, i)):
                 raise ValueError(f"Лот {i} недоступен на 5 минут. Обнови /nftsync.")
             db.execute("UPDATE sol_pool SET sale=0 WHERE id=?", (i,))
@@ -194,9 +196,7 @@ def enable(db, ids):
 async def open_all(db,uid):
     items=db.execute("""SELECT p.id,p.slug FROM sol_leases l JOIN sol_pool p ON p.id=l.item
         WHERE sale<0 AND NOT EXISTS(SELECT 1 FROM sol_jobs WHERE item=p.id AND state IN ('pending','active','verify','sold'))""").fetchall()
-    ids=[i for i,name in items if name.startswith("@") and eligible(lease(db,i))]
-    gifts=[i for i,name in items if not name.startswith("@") and eligible(lease(db,i))]
-    ids.extend(gifts)
+    ids=[i for i,name in items if not name.startswith("@") and eligible(lease(db,i))]
     enable(db,ids)
     return f"Добавлено в «Бесплатные NFT» · {len(ids)}. Публикация не снимает NFT с профиля."
 
@@ -219,7 +219,7 @@ def report(db, *, handles_only=False):
         available,
     ) in db.execute("""SELECT p.id,p.slug,p.sale,l.expires,l.available
         FROM sol_leases l JOIN sol_pool p ON p.id=l.item WHERE expires>unixepoch() ORDER BY p.id"""):
-        if handles_only and not slug.startswith("@"):
+        if slug.startswith("@"):
             continue
         left = max(0, (end - int(time.time()) - BUFFER) // TERM)
         row = lease(db, i)

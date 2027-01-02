@@ -16,18 +16,18 @@ async def apply(bot, profile, db):
         db.execute(
             "CREATE TABLE IF NOT EXISTS sol_profile_updates(bot INTEGER, version TEXT, PRIMARY KEY(bot,version))"
         )
-    desc_key = profile.id, "sponsor-description-test5"
+    desc_key = profile.id, "gift-only-test5"
     if not db.execute(
         "SELECT 1 FROM sol_profile_updates WHERE bot=? AND version=?", desc_key
     ).fetchone():
         try:
             for lang in ("", "ru"):
                 await bot.set_my_short_description(
-                    short_description="NFT-подарки и юзернеймы на 5 минут за S. Подпишись на спонсоров и получи по 500 S за канал. Реклама · @nudick",
+                    short_description="NFT-подарки на 5 минут за S. Подпишись на спонсоров и получи по 500 S за канал. Реклама · @nudick",
                     language_code=lang,
                 )
                 await bot.set_my_description(
-                    description="Привет, я Солик!\n\nЗдесь можно взять NFT-подарок или @имя на 5 минут без оплаты деньгами.\n\nПройди капчу, подпишись на каналы спонсоров и нажми «Проверить». За каждый канал ты получишь 500 S один раз.\n\nВыбери NFT в каталоге и подтверди аренду. Нужна помощь? Открой «Помощь» и создай тикет.",
+                    description="Привет, я Солик!\n\nЗдесь можно взять NFT-подарок на 5 минут без оплаты деньгами.\n\nПройди капчу, подпишись на каналы спонсоров и нажми «Проверить». За каждый канал ты получишь 500 S один раз.\n\nВыбери NFT в каталоге и подтверди аренду. Нужна помощь? Открой «Помощь» и создай тикет.",
                     language_code=lang,
                 )
             with db:

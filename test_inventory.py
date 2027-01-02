@@ -33,7 +33,7 @@ class SolikTests(unittest.IsolatedAsyncioTestCase):
         self.items = [
             (name, chr(i + 65) * 48, int(time.time()) + 30 * 86400, True)
             for i, name in enumerate(
-                ("MoodPack-1", "MoodPack-2", "MoodPack-3", "@demo_bot")
+                ("MoodPack-1", "MoodPack-2", "MoodPack-3", "IceCream-4")
             )
         ]
 
