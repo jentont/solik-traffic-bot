@@ -71,6 +71,16 @@ dp.message.outer_middleware(sponsor_gate)
 dp.callback_query.outer_middleware(sponsor_gate)
 dp.message.outer_middleware(contest_bot.observe)
 
+@dp.message(Command("refcheck"))
+async def referral_check(message, command, net, manager):
+    if message.chat.type != "private" or message.from_user.id != manager or mirrors.current.get():
+        return
+    value = (command.args or "").strip()
+    if not value.isdecimal() or len(value)>18 or int(value)<=0:
+        return await message.answer("Укажи ID пригласившего · /refcheck 123456")
+    await message.answer(referrals.report(net.db,int(value)))
+
+
 @dp.chat_join_request()
 async def sponsor_request(event,net):
     sponsors.record_request(net.db,event)
@@ -207,6 +217,10 @@ async def track(event, net: Network):
     old, new = event.old_chat_member, event.new_chat_member
     if not new.user.is_bot and present(old) != present(new):
         sponsors.membership(net.db,event.chat.id,new.user.id,present(new))
+        if present(new) and net.db.execute(
+            "SELECT 1 FROM campaigns WHERE (active=1 OR used>=goal) AND channel=?",(event.chat.id,)
+        ).fetchone():
+            referrals.enqueue(net.db,new.user.id)
         net.member(
             event.chat.id, new.user.id, present(new), int(event.date.timestamp())
         )
@@ -550,6 +564,7 @@ async def main():
         pricing_task=asyncio.create_task(pricing.worker(net.db))
         supplies = asyncio.create_task(stock.worker(bot, net.db, manager_id()))
         releases = asyncio.create_task(club.worker(bot, net.db, manager_id()))
+        friend_task = asyncio.create_task(referrals.worker(net.db, bot, manager_id()))
         referee = asyncio.create_task(contest_bot.worker(bot, net.db, manager_id()))
         payout = asyncio.create_task(rewards.worker(bot, net))
         worker = asyncio.create_task(operations.reminders(bot, net))
@@ -572,12 +587,14 @@ async def main():
             pricing_task.cancel()
             supplies.cancel()
             releases.cancel()
+            friend_task.cancel()
             referee.cancel()
             payout.cancel()
             worker.cancel()
             await asyncio.gather(
                 worker,
                 payout,
+                friend_task,
                 referee,
                 pricing_task,
                 supplies,

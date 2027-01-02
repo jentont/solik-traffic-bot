@@ -118,3 +118,112 @@ class Referrals(unittest.IsolatedAsyncioTestCase):
             await self.dispatch("menu:home")
             self.assertEqual(club.balance(self.db,11),2000)
             notify.assert_awaited_once()
+
+    def pending(self):
+        referrals.attribute(self.db,22,self.token,self.bot.id)
+        with self.db:
+            self.db.execute("INSERT INTO gate(uid,passed) VALUES(22,1)")
+            self.db.execute("""INSERT INTO campaigns(channel,title,url,goal,requests)
+                VALUES(-1001,'Group','https://t.me/+example',100,1)""")
+
+    async def test_recover_after_approval_without_user_action(self):
+        self.pending()
+        with self.db:
+            self.db.execute("DELETE FROM friend_review")
+            self.db.execute("INSERT INTO sponsor_requests VALUES(1,22)")
+        referrals.setup(self.db)
+        self.assertIn("22 ·", referrals.report(self.db,11))
+        with patch.object(Bot,"__call__",AsyncMock(return_value=NS(photo=[]))), patch.object(Bot,"get_chat_member",AsyncMock()) as api, patch.object(referrals,"photo",AsyncMock()) as notify:
+            api.return_value=NS(status="left")
+            await referrals.recheck(self.db,self.bot,22,1)
+            self.assertIn("ожидает вступления",referrals.panel(self.db,11,"demo_bot",0)[0])
+            self.assertEqual(club.balance(self.db,11),0)
+            from bot import track
+            from datetime import datetime
+            user=NS(id=22,is_bot=False)
+            await track(NS(chat=NS(id=-1001),date=datetime.now(),old_chat_member=NS(status="left"),
+                           new_chat_member=NS(status="member",user=user)),self.net)
+            self.assertLessEqual(self.db.execute("SELECT due-unixepoch() FROM friend_review").fetchone()[0],2)
+            api.return_value=NS(status="member")
+            with self.db:
+                self.db.execute("UPDATE friend_review SET due=0")
+            task=asyncio.create_task(referrals.worker(self.db,self.bot,1))
+            try:
+                await asyncio.sleep(.05)
+                self.assertEqual(club.balance(self.db,11),2000)
+                self.assertEqual(club.balance(self.db,22),0)
+                self.assertFalse(self.db.execute("SELECT * FROM friend_review").fetchone())
+                await self.dispatch("sp:check")
+                self.assertEqual(club.balance(self.db,11),2000)
+                self.assertEqual(club.balance(self.db,22),500)
+                notify.assert_awaited_once()
+            finally:
+                task.cancel()
+                await asyncio.gather(task,return_exceptions=True)
+
+    async def test_no_payout_if_verification_incomplete(self):
+        self.pending()
+        async def run():
+            await referrals.recheck(self.db,self.bot,22,1)
+            self.assertEqual(club.balance(self.db,11),0)
+        with patch.object(Bot,"get_chat_member",AsyncMock()) as api:
+            with self.db:
+                self.db.execute("UPDATE gate SET passed=0")
+            await run()
+            with self.db:
+                self.db.execute("UPDATE gate SET passed=1")
+                self.db.execute("UPDATE campaigns SET active=0")
+            await run()
+            api.assert_not_awaited()
+            with self.db:
+                self.db.execute("UPDATE campaigns SET active=1")
+            api.side_effect=TimeoutError()
+            await run()
+            self.assertIn("ошибка проверки",referrals.report(self.db,11))
+            api.side_effect=None
+            api.return_value=NS(status="member")
+            referrals.admin_panel(self.db,["block","11"],club.key)
+            await run()
+
+    async def test_no_check_button_needed(self):
+        self.pending()
+        with patch.object(Bot,"__call__",AsyncMock(return_value=NS(photo=[]))), patch.object(Bot,"get_chat_member",AsyncMock(return_value=NS(status="member"))), patch.object(referrals,"photo",AsyncMock()) as notify:
+            await self.dispatch("/start")
+            self.assertEqual(club.balance(self.db,11),2000)
+            self.assertEqual(club.balance(self.db,22),0)
+            await self.dispatch("sp:check")
+            self.assertEqual(club.balance(self.db,22),500)
+            notify.assert_awaited_once()
+
+    async def test_live_and_worker_race(self):
+        self.pending()
+        ready=asyncio.Event()
+        async def delayed(*args):
+            ready.set()
+            await asyncio.sleep(.05)
+            return NS(status="member")
+        with patch.object(Bot,"get_chat_member",side_effect=delayed),patch.object(referrals,"photo",AsyncMock()) as notify:
+            job=asyncio.create_task(referrals.recheck(self.db,self.bot,22,1))
+            await asyncio.wait_for(ready.wait(),1)
+            await referrals.qualify(self.db,self.bot,NS(id=22,is_bot=False,full_name="Test"),1)
+            await job
+            self.assertEqual(club.balance(self.db,11),2000)
+            notify.assert_awaited_once()
+
+
+    async def test_last_request_uses_final_sponsor_slot(self):
+        import sponsors
+        self.pending()
+        with self.db:
+            self.db.execute("UPDATE campaigns SET goal=1")
+            self.db.execute("INSERT INTO sponsor_requests VALUES(1,22)")
+        with patch.object(Bot,"__call__",AsyncMock(return_value=NS(photo=[]))), patch.object(Bot,"get_chat_member",AsyncMock()) as api, patch.object(referrals,"photo",AsyncMock()) as notify:
+            api.return_value=NS(status="left")
+            await self.dispatch("sp:check")
+            self.assertFalse(sponsors.active(self.db))
+            self.assertEqual(club.balance(self.db,11),0)
+            self.assertEqual(referrals.review_channels(self.db,22),{-1001})
+            api.return_value=NS(status="member")
+            await referrals.recheck(self.db,self.bot,22,1)
+            self.assertEqual(club.balance(self.db,11),2000)
+            notify.assert_awaited_once()

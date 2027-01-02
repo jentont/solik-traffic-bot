@@ -1,6 +1,8 @@
 """First-touch attribution and one sponsor-verified reward per Telegram user."""
 
 import asyncio
+import logging
+from types import SimpleNamespace
 import re
 import secrets
 from html import escape
@@ -29,6 +31,11 @@ def setup(db):
         uid INTEGER PRIMARY KEY, inviter INTEGER NOT NULL, bot INTEGER NOT NULL,
         created INTEGER DEFAULT(unixepoch()), confirmed INTEGER, amount INTEGER DEFAULT 0,
         CHECK(uid!=inviter));
+    CREATE TABLE IF NOT EXISTS friend_review(
+        uid INTEGER PRIMARY KEY,due INTEGER NOT NULL DEFAULT 0,
+        reason TEXT NOT NULL DEFAULT 'в очереди');
+    CREATE INDEX IF NOT EXISTS review_due ON friend_review(due,uid);
+    INSERT OR IGNORE INTO friend_review(uid) SELECT uid FROM friends WHERE confirmed IS NULL;
     CREATE INDEX IF NOT EXISTS friend_list ON friends(inviter,created);
     CREATE INDEX IF NOT EXISTS friend_dates ON friends(created);
     CREATE TABLE IF NOT EXISTS friend_photos(
@@ -67,10 +74,14 @@ def attribute(db, uid, token, bot_id):
             """, {"uid":uid,"bot":bot_id,"token":token})
 
 
+        db.execute("""INSERT OR IGNORE INTO friend_review(uid,due)
+            SELECT uid,unixepoch()+10 FROM friends WHERE uid=? AND confirmed IS NULL""",(uid,))
+
+
 async def capture(handler, event, data):
     user = event.from_user
     if user and not user.is_bot and event.chat.type == "private" and user.id == event.chat.id:
-        match = re.fullmatch(r"/start(?:@\w+)?\s+ref_([\w-]{1,60})", event.text or "")
+        match = re.fullmatch(r"/start(?:@\w+)?\s+ref_([\w-]{1,60})", (event.text or "").strip())
         if match and user.id != data["manager"]:
             attribute(data["net"].db, user.id, match[1], data["bot"].id)
     return await handler(event, data)
@@ -90,6 +101,7 @@ def credit(db, uid):
         if row:
             db.execute("INSERT INTO sol_points(ref,uid,delta) VALUES(?,?,?)",
                        (f"friend:{uid}",row[0],amount))
+            db.execute("DELETE FROM friend_review WHERE uid=?", (uid,))
             return row[0],row[1],amount
 
 
@@ -143,8 +155,8 @@ async def qualify(db, main, user, owner):
                 await asyncio.sleep(exc.retry_after)
                 await photo(db, bot, inviter, "reward", text, rows)
     except (KeyError, TelegramAPIError, TimeoutError, OSError):
-        # Delivery never changes the committed balance.
-        return
+        # The balance is committed before any notification.
+        logging.warning("Referral notification could not be delivered")
 
 
 def panel(db, uid, username, offset=None):
@@ -161,10 +173,10 @@ def panel(db, uid, username, offset=None):
             [club.key("Мои друзья","friends:0")],[club.key("Назад","earn")]]
     if offset is not None:
         text = f"<b>Мои друзья · {total}</b>\n"
-        for name, value in db.execute("""
-            SELECT p.name, f.amount FROM friends f LEFT JOIN profiles p ON p.uid=f.uid
+        for name, value, reason in db.execute("""
+            SELECT p.name, f.amount,r.reason FROM friends f LEFT JOIN profiles p ON p.uid=f.uid LEFT JOIN friend_review r ON r.uid=f.uid
             WHERE f.inviter=? ORDER BY f.created DESC,f.uid DESC LIMIT 8 OFFSET ?""",(uid,offset)):
-            status = f"+{club.points(value)} S" if value else "в ожидании"
+            status = f"+{club.points(value)} S" if value else reason or "в очереди"
             text += f"\n{escape((name or 'Друг')[:34])} · {status}"
         if not total:
             text += "\nЗдесь появятся друзья, которые перешли по твоей ссылке."
@@ -240,7 +252,106 @@ def admin_panel(db, params, key):
         action = "allow" if blocked else "block"
         label = "Разрешить" if blocked else "Остановить"
         rows.append([key(f"{label} выплаты · {uid}", f"adm:friends:{action}:{uid}")])
-    text += "\n\n<b>Последние начисления</b>"
+    text += "\n\nПроверка по ID пригласившего · /refcheck ID\n<b>Последние начисления</b>"
     for uid, value in db.execute("SELECT inviter,amount FROM friends WHERE confirmed IS NOT NULL ORDER BY confirmed DESC LIMIT 6"):
         text += f"\n{uid} · +{club.points(value)} S"
     return text, rows
+
+
+def enqueue(db, uid):
+    """Prioritize a saved referral after captcha or a sponsor membership event."""
+    with db:
+        db.execute("""INSERT INTO friend_review(uid,due)
+            SELECT uid,unixepoch()+2 FROM friends WHERE uid=? AND confirmed IS NULL
+            ON CONFLICT(uid) DO UPDATE SET due=min(due,excluded.due)""",(uid,))
+
+
+def status(db, uid, reason, delay):
+    with db:
+        db.execute("""UPDATE friend_review SET reason=?,due=unixepoch()+?
+            WHERE uid=?""",(reason,delay,uid))
+
+
+def review_channels(db,uid):
+    return {r[0] for r in db.execute("""
+        SELECT channel FROM campaigns WHERE active=1
+        UNION
+        SELECT c.channel FROM sponsor_hits h JOIN campaigns c ON c.id=h.campaign
+        JOIN friends f ON f.uid=h.uid
+        WHERE h.uid=? AND h.at>=f.created AND c.used>=c.goal
+        AND (h.joined=0 OR NOT EXISTS(SELECT 1 FROM campaigns WHERE active=1))
+        """,(uid,))}
+
+
+async def recheck(db, main, uid, owner):
+    import sponsors
+    row = db.execute("""SELECT f.inviter,p.name,unixepoch()-f.created FROM friends f
+        LEFT JOIN profiles p ON p.uid=f.uid WHERE f.uid=? AND f.confirmed IS NULL""",(uid,)).fetchone()
+    if not row:
+        with db:
+            db.execute("DELETE FROM friend_review WHERE uid=?", (uid,))
+        return
+    if uid == owner or not reward(db) or db.execute(
+        "SELECT 1 FROM friend_blocks WHERE uid IN (?,?)",(uid,row[0])).fetchone():
+        return status(db,uid,"выплаты приостановлены",600)
+    if not captcha.allowed(db,uid,owner):
+        return status(db,uid,"ожидает капчу",3600)
+    # Include completed campaigns that closed while a join request was pending.
+    channels = review_channels(db,uid)
+    if not channels:
+        return status(db,uid,"нет активных спонсоров",300)
+    delay = 60 if row[2] < 900 else 900 if row[2] < 86400 else 21600
+    for channel in sorted(channels):
+        try:
+            member = await main.get_chat_member(channel,uid)
+        except TelegramRetryAfter as exc:
+            status(db,uid,"повтор после лимита Telegram",exc.retry_after+2)
+            raise
+        except (TelegramAPIError,TimeoutError,OSError):
+            return status(db,uid,"ошибка проверки Telegram",120)
+        if not sponsors.is_member(member):
+            return status(db,uid,"ожидает вступления",delay)
+        if len(channels)>1:
+            await asyncio.sleep(.2)
+    if channels != review_channels(db,uid):
+        return status(db,uid,"список изменился",5)
+    user = SimpleNamespace(id=uid,full_name=row[1] or "Друг",is_bot=False)
+    await qualify(db,main,user,owner)
+
+
+async def worker(db, main, owner):
+    while True:
+        try:
+            row = db.execute("""SELECT uid FROM friend_review
+                WHERE due<=unixepoch() ORDER BY due,uid LIMIT 1""").fetchone()
+            if not row:
+                await asyncio.sleep(2)
+                continue
+            status(db,row[0],"идёт проверка",120)
+            await recheck(db,main,row[0],owner)
+            await asyncio.sleep(.35)
+        except TelegramRetryAfter as exc:
+            await asyncio.sleep(exc.retry_after+1)
+        except Exception:
+            logging.exception("Referral review failed")
+            await asyncio.sleep(5)
+
+
+def report(db, inviter):
+    total, done, earned = stats(db,inviter)
+    lines = [f"Пригласил {inviter} · зачтено {done} из {total} · {earned} S"]
+    if not total:
+        lines.append("Нет сохранённых приглашений. Нужен первый запуск по личной ссылке.")
+    if not reward(db):
+        lines.append("Начисления отключены.")
+    for uid,amount,confirmed,reason in db.execute("""
+        SELECT f.uid,f.amount,f.confirmed,r.reason FROM friends f
+        LEFT JOIN friend_review r ON r.uid=f.uid WHERE f.inviter=?
+        ORDER BY f.confirmed IS NOT NULL,f.created DESC LIMIT 25""",(inviter,)):
+        if confirmed is None:
+            enqueue(db,uid)
+        label = f"+{amount} S" if confirmed is not None else reason or "в очереди"
+        lines.append(f"{uid} · {label}")
+    if done < total:
+        lines.append("Ожидающие из списка отправлены на повторную проверку.")
+    return "\n".join(lines)

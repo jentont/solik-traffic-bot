@@ -16,6 +16,7 @@ def setup(db):
     CREATE TABLE IF NOT EXISTS campaigns(id INTEGER PRIMARY KEY,channel INTEGER,title TEXT,url TEXT,goal INTEGER,style TEXT,icon TEXT,requests INTEGER,active INTEGER DEFAULT 1,used INTEGER DEFAULT 0);
     CREATE UNIQUE INDEX IF NOT EXISTS active_sponsor ON campaigns(channel) WHERE active=1;
     CREATE TABLE IF NOT EXISTS sponsor_hits(channel INTEGER,uid INTEGER,campaign INTEGER,joined INTEGER,at INTEGER DEFAULT(unixepoch()),PRIMARY KEY(channel,uid));
+    CREATE INDEX IF NOT EXISTS hits_by_user ON sponsor_hits(uid, campaign);
     CREATE INDEX IF NOT EXISTS campaign_hits ON sponsor_hits(campaign,joined);
     CREATE TABLE IF NOT EXISTS sponsor_seen(campaign INTEGER,uid INTEGER,already INTEGER,PRIMARY KEY(campaign,uid));
     CREATE TABLE IF NOT EXISTS sponsor_requests(campaign INTEGER,uid INTEGER,PRIMARY KEY(campaign,uid));
@@ -166,7 +167,7 @@ def card(channels, bonus=0, failed=False, *, preview=False):
         text += "<blockquote>Подпишись на каналы, вступи в группы и нажми «Проверить». За каждое задание — 500 S один раз.</blockquote>"
         if any(c["requests"] for c in channels):
             text += (
-                "\nДля кнопок «Заявка» достаточно отправить заявку по указанной ссылке."
+                "\nДля задания «Заявка» достаточно отправить заявку. Бонус за друга начисляется после вступления."
             )
         if len(channels) > 10:
             text += (
@@ -232,7 +233,7 @@ async def guard(handler, event, data):
                 "INSERT OR REPLACE INTO sponsor_start VALUES(?,?,?)",
                 (uid, client.id, text.partition(" ")[2][:64]),
             )
-    required = {c["id"] for c in active(db)}
+    required = {c["id"]:c["channel"] for c in active(db)}
     pending_friend = db.execute("SELECT 1 FROM friends WHERE uid=? AND confirmed IS NULL", (uid,)).fetchone()
     verified = set()
     missing, bonus, failed = await check(
@@ -245,9 +246,13 @@ async def guard(handler, event, data):
         and not explicit
         and not action.startswith(("club:rent:", "club:fragment:", "club:daily")),
     )
-    if required and not missing and not failed and required <= verified and uid != owner:
+    if pending_friend and cmd == "/start":
         import referrals
-        if pending_friend:
+        referrals.enqueue(db,uid)
+    # A referral requires membership, not collection of the separate 500 S bonus.
+    if pending_friend and required and not failed and required.keys() <= verified and uid != owner:
+        import referrals
+        if referrals.review_channels(db,uid) <= set(required.values()):
             await referrals.qualify(db, data.get("sponsor_bot") or client, user, owner)
     if missing or action == "sp:list":
         if cb and not explicit:
